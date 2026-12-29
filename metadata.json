@@ -1,0 +1,5 @@
+{
+  "name": "WeightWise Tracker",
+  "description": "Track your weight and daily nutrition (fat, sugar, protein) to reach your fitness goals.",
+  "requestFramePermissions": ["camera"]
+}
