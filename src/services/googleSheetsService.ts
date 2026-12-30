@@ -1,7 +1,9 @@
 import { initializeApp, getApps, getApp } from "firebase/app";
 import {
   getAuth,
+  getRedirectResult,
   signInWithPopup,
+  signInWithRedirect,
   GoogleAuthProvider,
   onAuthStateChanged,
   User,
@@ -39,6 +41,7 @@ for (const scope of WORKSPACE_SCOPES) {
 }
 
 let isSigningIn = false;
+let isCheckingRedirect = false;
 let cachedAccessToken: string | null = null;
 
 export class GoogleAuthExpiredError extends Error {
@@ -48,28 +51,110 @@ export class GoogleAuthExpiredError extends Error {
   }
 }
 
+function getAuthErrorCode(err: unknown): string {
+  if (err && typeof err === "object" && "code" in err) {
+    return String((err as { code?: unknown }).code || "");
+  }
+  return "";
+}
+
+export function describeGoogleAuthError(err: unknown): string {
+  const code = getAuthErrorCode(err);
+  const host =
+    typeof window !== "undefined" ? window.location.hostname : "ce domaine";
+
+  switch (code) {
+    case "auth/unauthorized-domain":
+      return `Le domaine « ${host} » n’est pas autorisé dans Firebase Authentication (Authentication → Settings → Authorized domains).`;
+    case "auth/popup-blocked":
+      return "La fenêtre Google a été bloquée par le navigateur. Utilisez « Connexion par redirection » ci-dessous.";
+    case "auth/popup-closed-by-user":
+      return "La fenêtre Google a été fermée avant la fin de la connexion. Si vous êtes sur Firefox, essayez « Connexion par redirection ».";
+    case "auth/cancelled-popup-request":
+      return "Une autre demande de connexion a interrompu la fenêtre Google. Réessayez.";
+    case "auth/operation-not-supported-in-this-environment":
+      return "Les fenêtres pop-up ne sont pas supportées ici. Essayez « Connexion par redirection ».";
+    case "auth/network-request-failed":
+      return "Erreur réseau pendant la connexion Google. Vérifiez votre connexion internet et vos bloqueurs de suivi.";
+    default:
+      if (code) {
+        return `Connexion Google impossible (${code}). Si vous êtes sur Firefox, essayez « Connexion par redirection ».`;
+      }
+      if (err instanceof Error && err.message) {
+        return err.message;
+      }
+      return "Connexion annulée ou bloquée. Autorisez les fenêtres pop-up ou essayez la connexion par redirection.";
+  }
+}
+
 export function initGoogleAuth(
   onAuthSuccess?: (user: User, token: string) => void,
-  onAuthFailure?: () => void
+  onAuthFailure?: () => void,
+  onAuthError?: (message: string) => void
 ) {
-  return onAuthStateChanged(auth, (user: User | null) => {
-    if (user) {
-      if (cachedAccessToken) {
-        onAuthSuccess?.(user, cachedAccessToken);
-      } else if (!isSigningIn) {
+  let active = true;
+
+  isCheckingRedirect = true;
+  void getRedirectResult(auth)
+    .then((result) => {
+      if (!active || !result) return;
+      const credential = GoogleAuthProvider.credentialFromResult(result);
+      if (credential?.accessToken) {
+        cachedAccessToken = credential.accessToken;
+        onAuthSuccess?.(result.user, cachedAccessToken);
+      } else {
+        onAuthError?.(
+          "Connexion par redirection réussie mais impossible de récupérer le jeton d’accès Google."
+        );
+      }
+    })
+    .catch((err) => {
+      if (!active) return;
+      onAuthError?.(describeGoogleAuthError(err));
+    })
+    .finally(() => {
+      isCheckingRedirect = false;
+      if (active && !cachedAccessToken) {
+        onAuthFailure?.();
+      }
+    });
+
+  return (() => {
+    const unsubscribe = onAuthStateChanged(auth, (user: User | null) => {
+      if (!active) return;
+      if (user) {
+        if (cachedAccessToken) {
+          onAuthSuccess?.(user, cachedAccessToken);
+        } else if (!isSigningIn && !isCheckingRedirect) {
+          cachedAccessToken = null;
+          onAuthFailure?.();
+        }
+      } else if (!isCheckingRedirect) {
         cachedAccessToken = null;
         onAuthFailure?.();
       }
-    } else {
-      cachedAccessToken = null;
-      onAuthFailure?.();
-    }
-  });
+    });
+    return () => {
+      active = false;
+      unsubscribe();
+    };
+  })();
+}
+
+export async function googleSignInWithRedirect(): Promise<never> {
+  isSigningIn = true;
+  try {
+    await signInWithRedirect(auth, provider);
+    throw new Error("Redirection vers Google en cours…");
+  } finally {
+    isSigningIn = false;
+  }
 }
 
 export async function googleSignIn(): Promise<{
   user: User;
   accessToken: string;
+  redirecting?: boolean;
 }> {
   try {
     isSigningIn = true;
@@ -80,6 +165,16 @@ export async function googleSignIn(): Promise<{
     }
     cachedAccessToken = credential.accessToken;
     return { user: result.user, accessToken: cachedAccessToken };
+  } catch (err) {
+    const code = getAuthErrorCode(err);
+    if (
+      code === "auth/popup-blocked" ||
+      code === "auth/operation-not-supported-in-this-environment"
+    ) {
+      await signInWithRedirect(auth, provider);
+      return { user: null as unknown as User, accessToken: "", redirecting: true };
+    }
+    throw err;
   } finally {
     isSigningIn = false;
   }

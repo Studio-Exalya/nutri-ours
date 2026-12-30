@@ -43,6 +43,7 @@ export interface GoogleSheetsSyncController {
   loadDriveFiles: () => Promise<void>;
   refreshAvailableTabs: () => Promise<void>;
   connectGoogle: () => Promise<void>;
+  connectGoogleWithRedirect: () => Promise<void>;
   disconnectGoogle: () => Promise<void>;
   createSheet: () => Promise<void>;
   linkSheetByUrlOrId: (rawIdOrUrl: string) => Promise<void>;
@@ -229,6 +230,14 @@ export function GoogleSheetsSyncModal({
                   }
                   className="w-full justify-center"
                 />
+                <button
+                  type="button"
+                  onClick={sync.connectGoogleWithRedirect}
+                  disabled={sync.isSigningIn}
+                  className="w-full py-2 px-3 rounded-xl text-xs font-medium text-ink-muted hover:text-ink hover:bg-surface-subtle transition-colors disabled:opacity-50 cursor-pointer"
+                >
+                  Fenêtre bloquée (Firefox / mobile) ? Se connecter par redirection
+                </button>
               </div>
             ) : !sheetConfig ? (
               <div className="space-y-4">

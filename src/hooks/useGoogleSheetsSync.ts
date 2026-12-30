@@ -25,9 +25,11 @@ import {
   GoogleAuthExpiredError,
   clearCachedAccessToken,
   createShoppingSpreadsheet,
+  describeGoogleAuthError,
   ensurePlanningSheet,
   getSpreadsheetMeta,
   googleSignIn,
+  googleSignInWithRedirect,
   googleSignOut,
   initGoogleAuth,
   inspectLogSheet,
@@ -170,11 +172,18 @@ export function useGoogleSheetsSync({
       (user, token) => {
         setGoogleUser(user);
         setAccessToken(token);
+        tokenRef.current = token;
+        setAuthError(null);
         setIsCheckingAuth(false);
       },
       () => {
         setGoogleUser(null);
         setAccessToken(null);
+        tokenRef.current = null;
+        setIsCheckingAuth(false);
+      },
+      (message) => {
+        setAuthError(message);
         setIsCheckingAuth(false);
       }
     );
@@ -468,6 +477,9 @@ export function useGoogleSheetsSync({
     setSyncError(null);
     try {
       const res = await googleSignIn();
+      if (res.redirecting) {
+        return;
+      }
       setGoogleUser(res.user);
       setAccessToken(res.accessToken);
       tokenRef.current = res.accessToken;
@@ -475,14 +487,24 @@ export function useGoogleSheetsSync({
       if (configRef.current && autoSyncRef.current) {
         void executeBackgroundSync("merge-push");
       }
-    } catch {
-      setAuthError(
-        "Connexion annulée ou bloquée. Autorisez les fenêtres pop-up et réessayez."
-      );
+    } catch (err) {
+      setAuthError(describeGoogleAuthError(err));
     } finally {
       setIsSigningIn(false);
     }
   }, [executeBackgroundSync, onNotify]);
+
+  const connectGoogleWithRedirect = useCallback(async () => {
+    setIsSigningIn(true);
+    setAuthError(null);
+    setSyncError(null);
+    try {
+      await googleSignInWithRedirect();
+    } catch (err) {
+      setAuthError(describeGoogleAuthError(err));
+      setIsSigningIn(false);
+    }
+  }, []);
 
   const disconnectGoogle = useCallback(async () => {
     if (timerRef.current !== null) {
@@ -941,6 +963,7 @@ export function useGoogleSheetsSync({
     loadDriveFiles,
     refreshAvailableTabs,
     connectGoogle,
+    connectGoogleWithRedirect,
     disconnectGoogle,
     createSheet,
     linkSheetByUrlOrId,
