@@ -156,8 +156,7 @@ export function useGoogleSheetsSync({
       clearCachedAccessToken();
       tokenRef.current = null;
       setAccessToken(null);
-      setGoogleUser(null);
-      setAuthError("Session Google expirée. Reconnectez-vous pour synchroniser.");
+      setAuthError("Session Google expirée. Appuyez sur « Reprendre la synchro » pour continuer.");
       return;
     }
     const msg =
@@ -184,6 +183,12 @@ export function useGoogleSheetsSync({
       },
       (message) => {
         setAuthError(message);
+        setIsCheckingAuth(false);
+      },
+      (rememberedUser) => {
+        setGoogleUser(rememberedUser);
+        setAccessToken(null);
+        tokenRef.current = null;
         setIsCheckingAuth(false);
       }
     );
@@ -476,7 +481,7 @@ export function useGoogleSheetsSync({
     setAuthError(null);
     setSyncError(null);
     try {
-      const res = await googleSignIn();
+      const res = await googleSignIn(googleUser?.email || undefined);
       if (res.redirecting) {
         return;
       }
@@ -492,19 +497,19 @@ export function useGoogleSheetsSync({
     } finally {
       setIsSigningIn(false);
     }
-  }, [executeBackgroundSync, onNotify]);
+  }, [executeBackgroundSync, googleUser?.email, onNotify]);
 
   const connectGoogleWithRedirect = useCallback(async () => {
     setIsSigningIn(true);
     setAuthError(null);
     setSyncError(null);
     try {
-      await googleSignInWithRedirect();
+      await googleSignInWithRedirect(googleUser?.email || undefined);
     } catch (err) {
       setAuthError(describeGoogleAuthError(err));
       setIsSigningIn(false);
     }
-  }, []);
+  }, [googleUser?.email]);
 
   const disconnectGoogle = useCallback(async () => {
     if (timerRef.current !== null) {
@@ -950,6 +955,7 @@ export function useGoogleSheetsSync({
     isCheckingAuth,
     googleUser,
     accessToken,
+    needsTokenRefresh: Boolean(googleUser && !accessToken),
     isSigningIn,
     authError,
     driveFiles,

@@ -35,9 +35,15 @@ export const WORKSPACE_SCOPES = [
 const app = getApps().length > 0 ? getApp() : initializeApp(firebaseConfig);
 const auth = getAuth(app);
 
-const provider = new GoogleAuthProvider();
-for (const scope of WORKSPACE_SCOPES) {
-  provider.addScope(scope);
+function createGoogleProvider(loginHint?: string): GoogleAuthProvider {
+  const p = new GoogleAuthProvider();
+  for (const scope of WORKSPACE_SCOPES) {
+    p.addScope(scope);
+  }
+  if (loginHint) {
+    p.setCustomParameters({ login_hint: loginHint });
+  }
+  return p;
 }
 
 let isSigningIn = false;
@@ -90,7 +96,8 @@ export function describeGoogleAuthError(err: unknown): string {
 export function initGoogleAuth(
   onAuthSuccess?: (user: User, token: string) => void,
   onAuthFailure?: () => void,
-  onAuthError?: (message: string) => void
+  onAuthError?: (message: string) => void,
+  onAuthNeedsToken?: (user: User) => void
 ) {
   let active = true;
 
@@ -114,7 +121,10 @@ export function initGoogleAuth(
     })
     .finally(() => {
       isCheckingRedirect = false;
-      if (active && !cachedAccessToken) {
+      if (!active || cachedAccessToken) return;
+      if (auth.currentUser && onAuthNeedsToken) {
+        onAuthNeedsToken(auth.currentUser);
+      } else {
         onAuthFailure?.();
       }
     });
@@ -127,7 +137,11 @@ export function initGoogleAuth(
           onAuthSuccess?.(user, cachedAccessToken);
         } else if (!isSigningIn && !isCheckingRedirect) {
           cachedAccessToken = null;
-          onAuthFailure?.();
+          if (onAuthNeedsToken) {
+            onAuthNeedsToken(user);
+          } else {
+            onAuthFailure?.();
+          }
         }
       } else if (!isCheckingRedirect) {
         cachedAccessToken = null;
@@ -141,21 +155,22 @@ export function initGoogleAuth(
   })();
 }
 
-export async function googleSignInWithRedirect(): Promise<never> {
+export async function googleSignInWithRedirect(loginHint?: string): Promise<never> {
   isSigningIn = true;
   try {
-    await signInWithRedirect(auth, provider);
+    await signInWithRedirect(auth, createGoogleProvider(loginHint));
     throw new Error("Redirection vers Google en cours…");
   } finally {
     isSigningIn = false;
   }
 }
 
-export async function googleSignIn(): Promise<{
+export async function googleSignIn(loginHint?: string): Promise<{
   user: User;
   accessToken: string;
   redirecting?: boolean;
 }> {
+  const provider = createGoogleProvider(loginHint);
   try {
     isSigningIn = true;
     const result = await signInWithPopup(auth, provider);

@@ -30,6 +30,7 @@ export interface GoogleSheetsSyncController {
   isCheckingAuth: boolean;
   googleUser: User | null;
   accessToken: string | null;
+  needsTokenRefresh: boolean;
   isSigningIn: boolean;
   authError: string | null;
   driveFiles: DriveSpreadsheetSummary[];
@@ -181,6 +182,8 @@ export function GoogleSheetsSyncModal({
               <p className="text-xs text-ink-subtle mt-0.5">
                 {sync.accessToken
                   ? sync.googleUser?.email || "Compte Google connecté"
+                  : sync.googleUser?.email
+                  ? `Compte mémorisé : ${sync.googleUser.email}`
                   : "Partagez vos courses et votre planning sur vos deux téléphones"}
               </p>
             </div>
@@ -215,10 +218,23 @@ export function GoogleSheetsSyncModal({
             ) : !sync.accessToken ? (
               <div className="space-y-4">
                 <p className="text-sm text-ink-muted leading-relaxed">
-                  Connectez votre compte Google pour créer ou relier une feuille
-                  partagée (onglets <strong>Courses</strong> et{" "}
-                  <strong>planning</strong>). Une fois reliée, chaque
-                  modification se synchronise automatiquement en arrière-plan.
+                  {sync.needsTokenRefresh ? (
+                    <>
+                      Votre compte{" "}
+                      <strong>{sync.googleUser?.email || "Google"}</strong> est
+                      toujours reconnu. Par sécurité, Google expire l’accès à la
+                      feuille après 1 h ou à la fermeture de l’onglet : un clic
+                      suffit pour reprendre la synchronisation.
+                    </>
+                  ) : (
+                    <>
+                      Connectez votre compte Google pour créer ou relier une
+                      feuille partagée (onglets <strong>Courses</strong> et{" "}
+                      <strong>planning</strong>). Une fois reliée, chaque
+                      modification se synchronise automatiquement en
+                      arrière-plan.
+                    </>
+                  )}
                 </p>
                 <GoogleSignInButton
                   onClick={sync.connectGoogle}
@@ -226,18 +242,32 @@ export function GoogleSheetsSyncModal({
                   label={
                     sync.isSigningIn
                       ? "Connexion…"
+                      : sync.needsTokenRefresh
+                      ? "Reprendre la synchronisation"
                       : "Se connecter avec Google"
                   }
                   className="w-full justify-center"
                 />
-                <button
-                  type="button"
-                  onClick={sync.connectGoogleWithRedirect}
-                  disabled={sync.isSigningIn}
-                  className="w-full py-2 px-3 rounded-xl text-xs font-medium text-ink-muted hover:text-ink hover:bg-surface-subtle transition-colors disabled:opacity-50 cursor-pointer"
-                >
-                  Fenêtre bloquée (Firefox / mobile) ? Se connecter par redirection
-                </button>
+                <div className="flex flex-col gap-1">
+                  <button
+                    type="button"
+                    onClick={sync.connectGoogleWithRedirect}
+                    disabled={sync.isSigningIn}
+                    className="w-full py-2 px-3 rounded-xl text-xs font-medium text-ink-muted hover:text-ink hover:bg-surface-subtle transition-colors disabled:opacity-50 cursor-pointer"
+                  >
+                    Fenêtre bloquée (Firefox / mobile) ? Se connecter par redirection
+                  </button>
+                  {sync.needsTokenRefresh && (
+                    <button
+                      type="button"
+                      onClick={sync.disconnectGoogle}
+                      disabled={sync.isSigningIn}
+                      className="w-full py-1.5 px-3 rounded-xl text-xs font-medium text-ink-subtle hover:text-ink transition-colors disabled:opacity-50 cursor-pointer"
+                    >
+                      Utiliser un autre compte Google
+                    </button>
+                  )}
+                </div>
               </div>
             ) : !sheetConfig ? (
               <div className="space-y-4">
