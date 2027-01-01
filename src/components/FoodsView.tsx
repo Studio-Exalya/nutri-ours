@@ -2,8 +2,11 @@ import React, { useEffect, useMemo, useState } from "react";
 import {
   Bookmark,
   BookmarkCheck,
+  Check,
+  FileJson,
   Plus,
   Search,
+  Sparkles,
   Trash2,
   ScanBarcode,
   Globe,
@@ -15,13 +18,16 @@ import {
   searchOpenFoodFacts,
 } from "../services/foodApiService";
 import { BarcodeScannerModal } from "./BarcodeScannerModal";
+import { ImportFoodsJsonModal } from "./ImportFoodsJsonModal";
 import { ScanBarcodeButton } from "./ScanBarcodeButton";
+import { buildGeminiFoodPrompt, copyTextToClipboard } from "../lib/foodJsonImport";
 import { cn } from "../lib/utils";
 
 interface FoodsViewProps {
   foodItems: FoodItem[];
   onLogFood: (food: FoodItem) => void;
   onSaveFoodToLibrary: (food: FoodItem) => void;
+  onImportFoods: (foods: FoodItem[]) => void;
   onDeleteFood: (id: string) => void;
   onOpenNewFoodModal: () => void;
 }
@@ -34,6 +40,7 @@ export function FoodsView({
   foodItems,
   onLogFood,
   onSaveFoodToLibrary,
+  onImportFoods,
   onDeleteFood,
   onOpenNewFoodModal,
 }: FoodsViewProps) {
@@ -53,6 +60,9 @@ export function FoodsView({
   const [barcodeError, setBarcodeError] = useState<string | null>(null);
   const [barcodeResult, setBarcodeResult] = useState<FoodItem | null>(null);
   const [isScannerOpen, setIsScannerOpen] = useState(false);
+  const [isImportModalOpen, setIsImportModalOpen] = useState(false);
+  const [openImportWithPrompt, setOpenImportWithPrompt] = useState(false);
+  const [promptCopied, setPromptCopied] = useState(false);
 
   const savedIds = useMemo(() => new Set(foodItems.map((f) => f.id)), [foodItems]);
 
@@ -167,6 +177,17 @@ export function FoodsView({
     void runBarcodeLookup(code);
   };
 
+  const handleCopyGeminiPrompt = async () => {
+    const ok = await copyTextToClipboard(buildGeminiFoodPrompt());
+    if (ok) {
+      setPromptCopied(true);
+      window.setTimeout(() => setPromptCopied(false), 2500);
+    } else {
+      setOpenImportWithPrompt(true);
+      setIsImportModalOpen(true);
+    }
+  };
+
   return (
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
@@ -178,13 +199,48 @@ export function FoodsView({
             Base alimentaire
           </h1>
         </div>
-        <button
-          onClick={onOpenNewFoodModal}
-          className="px-4 py-2.5 rounded-xl text-sm font-medium bg-accent text-white hover:bg-accent-hover transition-colors inline-flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer self-start sm:self-auto"
-        >
-          <Plus className="w-4 h-4" />
-          Nouvel aliment
-        </button>
+        <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+          <button
+            type="button"
+            onClick={handleCopyGeminiPrompt}
+            className={cn(
+              "px-3.5 py-2.5 rounded-xl text-sm font-medium border transition-colors inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer",
+              promptCopied
+                ? "bg-accent-soft border-accent/40 text-accent"
+                : "bg-surface border-line text-ink hover:border-accent hover:text-accent"
+            )}
+          >
+            {promptCopied ? (
+              <>
+                <Check className="w-4 h-4" />
+                Prompt copié
+              </>
+            ) : (
+              <>
+                <Sparkles className="w-4 h-4 text-accent" />
+                Prompt Gemini
+              </>
+            )}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setOpenImportWithPrompt(false);
+              setIsImportModalOpen(true);
+            }}
+            className="px-3.5 py-2.5 rounded-xl text-sm font-medium bg-surface border border-line text-ink hover:border-accent hover:text-accent transition-colors inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <FileJson className="w-4 h-4" />
+            Import JSON
+          </button>
+          <button
+            onClick={onOpenNewFoodModal}
+            className="px-4 py-2.5 rounded-xl text-sm font-medium bg-accent text-white hover:bg-accent-hover transition-colors inline-flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <Plus className="w-4 h-4" />
+            Nouvel aliment
+          </button>
+        </div>
       </div>
 
       <div className="flex sm:inline-flex items-center gap-1 p-1 bg-surface border border-line rounded-xl w-full sm:w-auto">
@@ -744,6 +800,14 @@ export function FoodsView({
         isOpen={isScannerOpen}
         onClose={() => setIsScannerOpen(false)}
         onDetected={handleBarcodeScanned}
+      />
+
+      <ImportFoodsJsonModal
+        isOpen={isImportModalOpen}
+        existingFoods={foodItems}
+        initialShowPrompt={openImportWithPrompt}
+        onClose={() => setIsImportModalOpen(false)}
+        onImport={onImportFoods}
       />
     </div>
   );

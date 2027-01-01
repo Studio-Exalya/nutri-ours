@@ -4,11 +4,13 @@ import {
   CalendarPlus,
   Check,
   Clock,
+  FileJson,
   Heart,
   Pencil,
   Plus,
   Search,
   ShoppingCart,
+  Sparkles,
   Timer,
   Trash2,
   X,
@@ -21,6 +23,9 @@ import {
 import { RECIPES, computeRecipeTotals } from "../data/recipes";
 import { DietPlan, FoodItem, MealType, Recipe, RecipeCategory } from "../types";
 import { CreateRecipeModal } from "./CreateRecipeModal";
+import { ImportRecipesJsonModal } from "./ImportRecipesJsonModal";
+import { copyTextToClipboard } from "../lib/foodJsonImport";
+import { buildGeminiRecipePrompt } from "../lib/recipeJsonImport";
 import { cn } from "../lib/utils";
 import bearHeroSrc from "../assets/images/nutri_ours_hero_1798556913541.jpg";
 
@@ -36,6 +41,7 @@ interface DietPlansViewProps {
   onAddRecipeToShoppingList: (recipe: Recipe, servings: number) => void;
   onToggleFavoriteRecipe: (recipeId: string) => void;
   onSaveCustomRecipe: (recipe: Recipe) => void;
+  onImportCustomRecipes: (recipes: Recipe[]) => void;
   onDeleteCustomRecipe: (id: string) => void;
 }
 
@@ -71,6 +77,7 @@ export function DietPlansView({
   onAddRecipeToShoppingList,
   onToggleFavoriteRecipe,
   onSaveCustomRecipe,
+  onImportCustomRecipes,
   onDeleteCustomRecipe,
 }: DietPlansViewProps) {
   const [selectedPlanId, setSelectedPlanId] = useState<string>(activeDietId);
@@ -86,6 +93,9 @@ export function DietPlansView({
   const [isCreatorOpen, setIsCreatorOpen] = useState(false);
   const [editingRecipe, setEditingRecipe] = useState<Recipe | null>(null);
   const [confirmDeleteRecipe, setConfirmDeleteRecipe] = useState<Recipe | null>(null);
+  const [isImportModalOpen, setIsImportModalOpen] = useState(false);
+  const [openImportWithPrompt, setOpenImportWithPrompt] = useState(false);
+  const [promptCopied, setPromptCopied] = useState(false);
 
   const selectedPlan =
     DIET_PLANS.find((p) => p.id === selectedPlanId) || DIET_PLANS[0];
@@ -158,6 +168,22 @@ export function DietPlansView({
     if (openRecipe && openRecipe.id === recipe.id) {
       setOpenRecipe(recipe);
     }
+  };
+
+  const handleCopyGeminiPrompt = async () => {
+    const ok = await copyTextToClipboard(buildGeminiRecipePrompt());
+    if (ok) {
+      setPromptCopied(true);
+      window.setTimeout(() => setPromptCopied(false), 2500);
+    } else {
+      setOpenImportWithPrompt(true);
+      setIsImportModalOpen(true);
+    }
+  };
+
+  const handleImportRecipes = (recipes: Recipe[]) => {
+    onImportCustomRecipes(recipes);
+    setCategoryFilter("custom");
   };
 
   return (
@@ -412,6 +438,41 @@ export function DietPlansView({
               <option value="calories">Trier : moins caloriques</option>
               <option value="time">Trier : plus rapides</option>
             </select>
+
+            <button
+              type="button"
+              onClick={handleCopyGeminiPrompt}
+              className={cn(
+                "px-3 py-2 rounded-xl border text-xs font-medium inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer",
+                promptCopied
+                  ? "bg-accent-soft border-accent/40 text-accent"
+                  : "bg-surface border-line text-ink hover:border-accent hover:text-accent"
+              )}
+            >
+              {promptCopied ? (
+                <>
+                  <Check className="w-3.5 h-3.5" />
+                  Prompt copié
+                </>
+              ) : (
+                <>
+                  <Sparkles className="w-3.5 h-3.5 text-accent" />
+                  Prompt Gemini
+                </>
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setOpenImportWithPrompt(false);
+                setIsImportModalOpen(true);
+              }}
+              className="px-3 py-2 rounded-xl bg-surface border border-line text-ink hover:border-accent hover:text-accent text-xs font-medium inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <FileJson className="w-3.5 h-3.5" />
+              Import JSON
+            </button>
 
             <button
               type="button"
@@ -804,6 +865,14 @@ export function DietPlansView({
           setEditingRecipe(null);
         }}
         onSave={handleSaveRecipe}
+      />
+
+      <ImportRecipesJsonModal
+        isOpen={isImportModalOpen}
+        existingRecipes={allRecipes}
+        initialShowPrompt={openImportWithPrompt}
+        onClose={() => setIsImportModalOpen(false)}
+        onImport={handleImportRecipes}
       />
 
       {/* Confirmation suppression recette personnelle */}

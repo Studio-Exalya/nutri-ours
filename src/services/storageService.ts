@@ -208,6 +208,26 @@ export const storageService = {
     return items;
   },
 
+  saveFoodItemsBatch: (newItems: FoodItem[]): FoodItem[] => {
+    if (newItems.length === 0) return storageService.getFoodItems();
+    const items = storageService.getFoodItems();
+    const mapById = new Map<string, number>();
+    items.forEach((it, idx) => mapById.set(it.id, idx));
+
+    const toPrepend: FoodItem[] = [];
+    for (const item of newItems) {
+      const existingIdx = mapById.get(item.id);
+      if (existingIdx !== undefined) {
+        items[existingIdx] = item;
+      } else {
+        toPrepend.push(item);
+      }
+    }
+    const next = [...toPrepend, ...items];
+    localStorage.setItem(STORAGE_KEYS.FOOD_ITEMS, JSON.stringify(next));
+    return next;
+  },
+
   saveFoodItems: (items: FoodItem[]) => {
     localStorage.setItem(STORAGE_KEYS.FOOD_ITEMS, JSON.stringify(items));
   },

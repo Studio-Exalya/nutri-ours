@@ -339,6 +339,16 @@ export default function App() {
     setToast(`${food.name} enregistré dans Mes aliments`);
   };
 
+  const handleImportFoods = (foods: FoodItem[]) => {
+    const next = storageService.saveFoodItemsBatch(foods);
+    setFoodItems(next);
+    setToast(
+      foods.length === 1
+        ? `${foods[0].name} importé dans Mes aliments`
+        : `${foods.length} aliments importés dans Mes aliments`
+    );
+  };
+
   const handleDeleteFood = (id: string) => {
     const next = storageService.deleteFoodItem(id);
     setFoodItems(next);
@@ -540,6 +550,18 @@ export default function App() {
       exists
         ? `Recette « ${recipe.title} » mise à jour`
         : `Recette « ${recipe.title} » créée`
+    );
+  };
+
+  const handleImportCustomRecipes = (recipes: Recipe[]) => {
+    if (recipes.length === 0) return;
+    const next = [...recipes, ...customRecipes];
+    setCustomRecipes(next);
+    storageService.saveCustomRecipes(next);
+    setToast(
+      recipes.length === 1
+        ? `Recette « ${recipes[0].title} » importée`
+        : `${recipes.length} recettes importées`
     );
   };
 
@@ -1131,6 +1153,7 @@ export default function App() {
               onAddRecipeToShoppingList={handleAddRecipeToShoppingList}
               onToggleFavoriteRecipe={handleToggleFavoriteRecipe}
               onSaveCustomRecipe={handleSaveCustomRecipe}
+              onImportCustomRecipes={handleImportCustomRecipes}
               onDeleteCustomRecipe={handleDeleteCustomRecipe}
             />
           )}
@@ -1149,6 +1172,7 @@ export default function App() {
               foodItems={foodItems}
               onLogFood={(food) => openAddFood(undefined, food)}
               onSaveFoodToLibrary={handleSaveFoodToLibrary}
+              onImportFoods={handleImportFoods}
               onDeleteFood={handleDeleteFood}
               onOpenNewFoodModal={() => setIsNewFoodModalOpen(true)}
             />
