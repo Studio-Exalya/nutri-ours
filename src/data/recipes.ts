@@ -1,4 +1,4 @@
-import { DietMealItem, Recipe } from "../types";
+import { DietMealItem, FoodItem, Recipe } from "../types";
 import mediterraneanImg from "../assets/images/diet_mediterranean_1798537060438.jpg";
 import lowCarbImg from "../assets/images/diet_lowcarb_1798537060984.jpg";
 import fastingImg from "../assets/images/diet_fasting_1798537060957.jpg";
@@ -438,4 +438,54 @@ export function computeRecipeTotals(ingredients: DietMealItem[]) {
     },
     { calories: 0, protein: 0, fat: 0, sugar: 0, carbs: 0 }
   );
+}
+
+export function computeRecipeWeight(ingredients: DietMealItem[]): number {
+  return Math.round(
+    ingredients.reduce((sum, item) => sum + (item.grams > 0 ? item.grams : 0), 0)
+  );
+}
+
+export function computeRecipePer100g(ingredients: DietMealItem[]) {
+  const totalGrams = computeRecipeWeight(ingredients);
+  if (totalGrams <= 0) {
+    return {
+      totalGrams: 0,
+      caloriesPer100g: 0,
+      proteinPer100g: 0,
+      fatPer100g: 0,
+      sugarPer100g: 0,
+      carbsPer100g: 0,
+    };
+  }
+  const totals = computeRecipeTotals(ingredients);
+  const factor = 100 / totalGrams;
+  const round1 = (val: number) => Math.round(val * factor * 10) / 10;
+  return {
+    totalGrams,
+    caloriesPer100g: Math.round(totals.calories * factor),
+    proteinPer100g: round1(totals.protein),
+    fatPer100g: round1(totals.fat),
+    sugarPer100g: round1(totals.sugar),
+    carbsPer100g: round1(totals.carbs),
+  };
+}
+
+export function recipeToFoodItem(recipe: Recipe): FoodItem {
+  const per100 = computeRecipePer100g(recipe.ingredients);
+  return {
+    id: `recipe-food-${recipe.id}`,
+    name: recipe.title,
+    brand: recipe.id.startsWith("custom-")
+      ? "Recette personnelle"
+      : "Recette Nutri-Ours",
+    category: "Recettes",
+    caloriesPer100g: per100.caloriesPer100g,
+    proteinPer100g: per100.proteinPer100g,
+    fatPer100g: per100.fatPer100g,
+    sugarPer100g: per100.sugarPer100g,
+    carbsPer100g: per100.carbsPer100g,
+    servingGrams: Math.max(1, per100.totalGrams || 100),
+    source: "local",
+  };
 }

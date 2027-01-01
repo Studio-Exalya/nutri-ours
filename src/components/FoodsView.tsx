@@ -12,7 +12,8 @@ import {
   Globe,
   Database,
 } from "lucide-react";
-import { FoodItem } from "../types";
+import { FoodItem, Recipe } from "../types";
+import { RECIPES, recipeToFoodItem } from "../data/recipes";
 import {
   lookupBarcodeOpenFoodFacts,
   searchOpenFoodFacts,
@@ -25,6 +26,7 @@ import { cn } from "../lib/utils";
 
 interface FoodsViewProps {
   foodItems: FoodItem[];
+  customRecipes?: Recipe[];
   onLogFood: (food: FoodItem) => void;
   onSaveFoodToLibrary: (food: FoodItem) => void;
   onImportFoods: (foods: FoodItem[]) => void;
@@ -38,6 +40,7 @@ const PAGE_SIZE = 80;
 
 export function FoodsView({
   foodItems,
+  customRecipes = [],
   onLogFood,
   onSaveFoodToLibrary,
   onImportFoods,
@@ -66,17 +69,27 @@ export function FoodsView({
 
   const savedIds = useMemo(() => new Set(foodItems.map((f) => f.id)), [foodItems]);
 
+  const recipeFoodItems = useMemo(
+    () => [...customRecipes, ...RECIPES].map(recipeToFoodItem),
+    [customRecipes]
+  );
+
+  const libraryItems = useMemo(
+    () => [...foodItems, ...recipeFoodItems],
+    [foodItems, recipeFoodItems]
+  );
+
   const categories = useMemo(() => {
     const set = new Set<string>(["Tous"]);
-    foodItems.forEach((f) => {
+    libraryItems.forEach((f) => {
       if (f.category) set.add(f.category);
     });
     return Array.from(set);
-  }, [foodItems]);
+  }, [libraryItems]);
 
   const filteredLocal = useMemo(() => {
     const q = localQuery.trim().toLowerCase();
-    return foodItems.filter((f) => {
+    return libraryItems.filter((f) => {
       const catOk = categoryFilter === "Tous" || f.category === categoryFilter;
       if (!catOk) return false;
       if (!q) return true;
@@ -86,7 +99,7 @@ export function FoodsView({
         (f.category?.toLowerCase().includes(q) ?? false)
       );
     });
-  }, [foodItems, localQuery, categoryFilter]);
+  }, [libraryItems, localQuery, categoryFilter]);
 
   useEffect(() => {
     setVisibleCount(PAGE_SIZE);
@@ -193,7 +206,7 @@ export function FoodsView({
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
           <p className="text-xs font-medium text-ink-subtle tabular-nums">
-            {foodItems.length} aliments enregistrés · Connecté à l'API Open Food Facts
+            {foodItems.length} aliments · {recipeFoodItems.length} recettes (pour 100 g) · Open Food Facts
           </p>
           <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-ink mt-1">
             Base alimentaire

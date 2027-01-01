@@ -469,11 +469,11 @@ export default function App() {
   };
 
   const handleLogRecipe = (recipe: Recipe, mealType: MealType) => {
-    const entries = buildRecipeLogEntries(recipe, selectedDateKey, mealType, 1);
-    const next = [...logEntries, ...entries];
-    setLogEntries(next);
-    storageService.saveLogEntries(next);
-    setToast(`Recette « ${recipe.title} » ajoutée ${MEAL_TOAST_LABEL[mealType]}`);
+    setLogModalMealType(mealType);
+    setLogModalFood(null);
+    setLogModalInitialRecipe(recipe);
+    setEditingEntry(null);
+    setIsLogModalOpen(true);
   };
 
   const handleConfirmLogRecipe = (
@@ -1170,6 +1170,7 @@ export default function App() {
           {activeTab === "foods" && (
             <FoodsView
               foodItems={foodItems}
+              customRecipes={customRecipes}
               onLogFood={(food) => openAddFood(undefined, food)}
               onSaveFoodToLibrary={handleSaveFoodToLibrary}
               onImportFoods={handleImportFoods}

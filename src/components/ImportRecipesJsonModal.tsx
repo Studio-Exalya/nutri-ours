@@ -12,7 +12,7 @@ import {
   Upload,
   X,
 } from "lucide-react";
-import { computeRecipeTotals } from "../data/recipes";
+import { computeRecipePer100g, computeRecipeTotals } from "../data/recipes";
 import { copyTextToClipboard } from "../lib/foodJsonImport";
 import {
   SAMPLE_RECIPE_JSON,
@@ -412,6 +412,7 @@ export function ImportRecipesJsonModal({
                   const expanded = expandedKey === candidate.key;
                   const { recipe, duplicateReason } = candidate;
                   const totals = computeRecipeTotals(recipe.ingredients);
+                  const per100g = computeRecipePer100g(recipe.ingredients);
                   return (
                     <div
                       key={candidate.key}
@@ -453,6 +454,10 @@ export function ImportRecipesJsonModal({
                             <span>
                               {recipe.ingredients.length} ingrédient
                               {recipe.ingredients.length > 1 ? "s" : ""}
+                            </span>
+                            <span>·</span>
+                            <span className="tabular-nums">
+                              {per100g.totalGrams} g ({per100g.caloriesPer100g} kcal/100 g)
                             </span>
                           </p>
                           <p className="font-mono tabular-nums text-[11px] text-ink-muted">

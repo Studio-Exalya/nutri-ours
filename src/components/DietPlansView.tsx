@@ -20,7 +20,7 @@ import {
   computeMealTotals,
   computePlanDayTotals,
 } from "../data/dietPlans";
-import { RECIPES, computeRecipeTotals } from "../data/recipes";
+import { RECIPES, computeRecipePer100g, computeRecipeTotals } from "../data/recipes";
 import { DietPlan, FoodItem, MealType, Recipe, RecipeCategory } from "../types";
 import { CreateRecipeModal } from "./CreateRecipeModal";
 import { ImportRecipesJsonModal } from "./ImportRecipesJsonModal";
@@ -113,6 +113,7 @@ export function DietPlansView({
       allRecipes.map((r) => ({
         recipe: r,
         totals: computeRecipeTotals(r.ingredients),
+        per100g: computeRecipePer100g(r.ingredients),
       })),
     [allRecipes]
   );
@@ -557,7 +558,7 @@ export function DietPlansView({
           </div>
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5 items-start">
-            {filteredRecipes.map(({ recipe, totals }) => {
+            {filteredRecipes.map(({ recipe, totals, per100g }) => {
               const isFav = favSet.has(recipe.id);
               return (
                 <article
@@ -621,14 +622,20 @@ export function DietPlansView({
                     </div>
 
                     <div className="space-y-3 pt-3 border-t border-line">
-                      <div className="flex items-baseline justify-between font-mono tabular-nums text-xs">
-                        <span className="font-semibold text-protein">
-                          {Math.round(totals.protein)} g prot.
-                        </span>
-                        <span className="text-ink-muted">
-                          {Math.round(totals.calories)} kcal · {Math.round(totals.fat)} g L ·{" "}
-                          {Math.round(totals.sugar)} g S
-                        </span>
+                      <div className="space-y-1">
+                        <div className="flex items-baseline justify-between font-mono tabular-nums text-xs">
+                          <span className="font-semibold text-protein">
+                            {Math.round(totals.protein)} g prot.
+                          </span>
+                          <span className="text-ink-muted">
+                            {Math.round(totals.calories)} kcal · {Math.round(totals.fat)} g L ·{" "}
+                            {Math.round(totals.sugar)} g S
+                          </span>
+                        </div>
+                        <p className="font-mono tabular-nums text-[11px] text-ink-subtle">
+                          Pour 100 g : {per100g.caloriesPer100g} kcal ·{" "}
+                          {per100g.proteinPer100g} g P · total {per100g.totalGrams} g
+                        </p>
                       </div>
 
                       <div className="flex items-center gap-2">
@@ -733,37 +740,58 @@ export function DietPlansView({
 
               {(() => {
                 const t = computeRecipeTotals(openRecipe.ingredients);
+                const p100 = computeRecipePer100g(openRecipe.ingredients);
                 return (
-                  <div className="grid grid-cols-5 gap-1.5 sm:gap-2 pb-4 border-b border-line text-center">
-                    <div>
-                      <p className="font-mono tabular-nums text-base sm:text-lg font-semibold text-ink">
-                        {Math.round(t.calories)}
-                      </p>
-                      <p className="text-[10px] sm:text-[11px] text-ink-subtle">kcal</p>
+                  <div className="pb-4 border-b border-line space-y-3">
+                    <div className="grid grid-cols-5 gap-1.5 sm:gap-2 text-center">
+                      <div>
+                        <p className="font-mono tabular-nums text-base sm:text-lg font-semibold text-ink">
+                          {Math.round(t.calories)}
+                        </p>
+                        <p className="text-[10px] sm:text-[11px] text-ink-subtle">kcal</p>
+                      </div>
+                      <div>
+                        <p className="font-mono tabular-nums text-base sm:text-lg font-semibold text-protein">
+                          {Math.round(t.protein)} g
+                        </p>
+                        <p className="text-[10px] sm:text-[11px] text-ink-subtle">Prot.</p>
+                      </div>
+                      <div>
+                        <p className="font-mono tabular-nums text-base sm:text-lg font-semibold text-fat">
+                          {Math.round(t.fat)} g
+                        </p>
+                        <p className="text-[10px] sm:text-[11px] text-ink-subtle">Lipides</p>
+                      </div>
+                      <div>
+                        <p className="font-mono tabular-nums text-base sm:text-lg font-semibold text-sugar">
+                          {Math.round(t.sugar)} g
+                        </p>
+                        <p className="text-[10px] sm:text-[11px] text-ink-subtle">Sucres</p>
+                      </div>
+                      <div>
+                        <p className="font-mono tabular-nums text-base sm:text-lg font-semibold text-carbs">
+                          {Math.round(t.carbs)} g
+                        </p>
+                        <p className="text-[10px] sm:text-[11px] text-ink-subtle">Gluc.</p>
+                      </div>
                     </div>
-                    <div>
-                      <p className="font-mono tabular-nums text-base sm:text-lg font-semibold text-protein">
-                        {Math.round(t.protein)} g
-                      </p>
-                      <p className="text-[10px] sm:text-[11px] text-ink-subtle">Prot.</p>
-                    </div>
-                    <div>
-                      <p className="font-mono tabular-nums text-base sm:text-lg font-semibold text-fat">
-                        {Math.round(t.fat)} g
-                      </p>
-                      <p className="text-[10px] sm:text-[11px] text-ink-subtle">Lipides</p>
-                    </div>
-                    <div>
-                      <p className="font-mono tabular-nums text-base sm:text-lg font-semibold text-sugar">
-                        {Math.round(t.sugar)} g
-                      </p>
-                      <p className="text-[10px] sm:text-[11px] text-ink-subtle">Sucres</p>
-                    </div>
-                    <div>
-                      <p className="font-mono tabular-nums text-base sm:text-lg font-semibold text-carbs">
-                        {Math.round(t.carbs)} g
-                      </p>
-                      <p className="text-[10px] sm:text-[11px] text-ink-subtle">Gluc.</p>
+                    <div className="bg-surface-subtle rounded-xl px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                      <span className="font-medium text-accent">
+                        Pour 100 g (recette : {p100.totalGrams} g)
+                      </span>
+                      <span className="font-mono tabular-nums text-ink-muted">
+                        <span className="text-ink font-semibold">
+                          {p100.caloriesPer100g} kcal
+                        </span>
+                        {" · "}
+                        <span className="text-protein">{p100.proteinPer100g} g P</span>
+                        {" · "}
+                        <span className="text-fat">{p100.fatPer100g} g L</span>
+                        {" · "}
+                        <span className="text-sugar">{p100.sugarPer100g} g S</span>
+                        {" · "}
+                        <span className="text-carbs">{p100.carbsPer100g} g G</span>
+                      </span>
                     </div>
                   </div>
                 );

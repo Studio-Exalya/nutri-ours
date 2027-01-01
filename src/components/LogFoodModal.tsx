@@ -1,7 +1,12 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { Check, ChefHat, Clock, Globe, Plus, Search, Trash2, X } from "lucide-react";
 import { DietMealItem, FoodItem, LogEntry, MealType, Recipe } from "../types";
-import { RECIPES, computeRecipeTotals } from "../data/recipes";
+import {
+  RECIPES,
+  computeRecipePer100g,
+  computeRecipeTotals,
+  recipeToFoodItem,
+} from "../data/recipes";
 import {
   lookupBarcodeOpenFoodFacts,
   searchOpenFoodFacts,
@@ -74,6 +79,8 @@ export function LogFoodModal({
   const [mealType, setMealType] = useState<MealType>(initialMealType);
   const [selectedFood, setSelectedFood] = useState<FoodItem | null>(initialFood);
   const [selectedRecipe, setSelectedRecipe] = useState<Recipe | null>(null);
+  const [recipeLogMode, setRecipeLogMode] = useState<"weight" | "ingredients">("weight");
+  const [recipeWeightGrams, setRecipeWeightGrams] = useState<number>(100);
   const [recipeServings, setRecipeServings] = useState<number>(1);
   const [recipeDraftName, setRecipeDraftName] = useState("");
   const [recipeDraftIngredients, setRecipeDraftIngredients] = useState<DraftIngredient[]>([]);
@@ -98,7 +105,10 @@ export function LogFoodModal({
   const [barcodeLookupStatus, setBarcodeLookupStatus] = useState<string | null>(null);
 
   const selectRecipeForDraft = (recipe: Recipe) => {
+    const per100 = computeRecipePer100g(recipe.ingredients);
     setSelectedRecipe(recipe);
+    setRecipeLogMode("weight");
+    setRecipeWeightGrams(Math.max(1, per100.totalGrams || 100));
     setRecipeServings(1);
     setRecipeDraftName(recipe.title);
     setRecipeDraftIngredients(
@@ -182,21 +192,33 @@ export function LogFoodModal({
     };
   }, [isOpen, searchMode, query]);
 
+  const allRecipes = useMemo(
+    () => [...customRecipes, ...RECIPES],
+    [customRecipes]
+  );
+
+  const recipeFoodItems = useMemo(
+    () => allRecipes.map(recipeToFoodItem),
+    [allRecipes]
+  );
+
   const localMatches = useMemo(() => {
     const q = query.trim().toLowerCase();
     if (!q) return foodItems.slice(0, 20);
-    return foodItems.filter(
+    const matchingFoods = foodItems.filter(
       (f) =>
         f.name.toLowerCase().includes(q) ||
         (f.brand?.toLowerCase().includes(q) ?? false) ||
         (f.category?.toLowerCase().includes(q) ?? false)
     );
-  }, [foodItems, query]);
-
-  const allRecipes = useMemo(
-    () => [...customRecipes, ...RECIPES],
-    [customRecipes]
-  );
+    const matchingRecipes = recipeFoodItems.filter(
+      (f) =>
+        f.name.toLowerCase().includes(q) ||
+        (f.brand?.toLowerCase().includes(q) ?? false) ||
+        (f.category?.toLowerCase().includes(q) ?? false)
+    );
+    return [...matchingRecipes, ...matchingFoods];
+  }, [foodItems, recipeFoodItems, query]);
 
   const recipeMatches = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -211,6 +233,7 @@ export function LogFoodModal({
     return list.slice(0, 30).map((recipe) => ({
       recipe,
       totals: computeRecipeTotals(recipe.ingredients),
+      per100g: computeRecipePer100g(recipe.ingredients),
     }));
   }, [allRecipes, query]);
 
@@ -431,17 +454,171 @@ export function LogFoodModal({
           </div>
         </div>
 
-        {selectedRecipe ? (
+        {selectedRecipe ? (() => {
+          const per100 = computeRecipePer100g(selectedRecipe.ingredients);
+          const weightFactor = recipeWeightGrams / 100;
+          const weightPreview = {
+            calories: Math.round(per100.caloriesPer100g * weightFactor),
+            protein: Math.round(per100.proteinPer100g * weightFactor * 10) / 10,
+            fat: Math.round(per100.fatPer100g * weightFactor * 10) / 10,
+            sugar: Math.round(per100.sugarPer100g * weightFactor * 10) / 10,
+            carbs: Math.round(per100.carbsPer100g * weightFactor * 10) / 10,
+          };
+          const halfGrams = Math.max(1, Math.round(per100.totalGrams / 2));
+          const weightPresets = Array.from(
+            new Set([100, 150, 200, 250, 300, halfGrams, per100.totalGrams].filter((n) => n > 0))
+          ).sort((a, b) => a - b);
+
+          return (
           <div className="flex flex-col flex-1 min-h-0">
             <div className="p-5 sm:p-6 space-y-4 overflow-y-auto flex-1">
-              <button
-                type="button"
-                onClick={() => setSelectedRecipe(null)}
-                className="text-xs font-medium text-accent hover:underline cursor-pointer"
-              >
-                ← Choisir une autre recette
-              </button>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <button
+                  type="button"
+                  onClick={() => setSelectedRecipe(null)}
+                  className="text-xs font-medium text-accent hover:underline cursor-pointer"
+                >
+                  ← Choisir une autre recette
+                </button>
+                <div className="inline-flex p-1 bg-surface-subtle rounded-xl">
+                  <button
+                    type="button"
+                    onClick={() => setRecipeLogMode("weight")}
+                    className={cn(
+                      "px-2.5 py-1 rounded-lg text-xs font-medium transition-colors cursor-pointer whitespace-nowrap",
+                      recipeLogMode === "weight"
+                        ? "bg-surface text-ink shadow-xs"
+                        : "text-ink-muted hover:text-ink"
+                    )}
+                  >
+                    Au poids (g)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setRecipeLogMode("ingredients")}
+                    className={cn(
+                      "px-2.5 py-1 rounded-lg text-xs font-medium transition-colors cursor-pointer whitespace-nowrap",
+                      recipeLogMode === "ingredients"
+                        ? "bg-surface text-ink shadow-xs"
+                        : "text-ink-muted hover:text-ink"
+                    )}
+                  >
+                    Par ingrédients
+                  </button>
+                </div>
+              </div>
 
+              {recipeLogMode === "weight" ? (
+                <div className="space-y-5">
+                  <div className="bg-surface-subtle rounded-xl px-3.5 py-2.5 border border-line/70 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                    <span className="font-medium text-accent">
+                      Pour 100 g · recette complète {per100.totalGrams} g
+                    </span>
+                    <span className="font-mono tabular-nums text-ink-muted">
+                      <span className="text-ink font-semibold">
+                        {per100.caloriesPer100g} kcal
+                      </span>
+                      {" · "}
+                      <span className="text-protein">{per100.proteinPer100g} g P</span>
+                      {" · "}
+                      <span className="text-fat">{per100.fatPer100g} g L</span>
+                      {" · "}
+                      <span className="text-sugar">{per100.sugarPer100g} g S</span>
+                      {" · "}
+                      <span className="text-carbs">{per100.carbsPer100g} g G</span>
+                    </span>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-medium text-ink-muted mb-2">
+                      Poids consommé de la recette (grammes)
+                    </label>
+                    <div className="relative">
+                      <input
+                        type="number"
+                        min="1"
+                        max="5000"
+                        value={recipeWeightGrams}
+                        onChange={(e) =>
+                          setRecipeWeightGrams(Math.max(0, Number(e.target.value)))
+                        }
+                        autoFocus
+                        className="w-full px-4 py-3 bg-surface-subtle rounded-xl font-mono tabular-nums text-2xl font-semibold text-ink outline-none focus:ring-2 focus:ring-accent"
+                      />
+                      <span className="absolute right-4 top-1/2 -translate-y-1/2 text-sm text-ink-subtle font-medium">
+                        g
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap gap-2 mt-2.5">
+                      {weightPresets.map((preset) => (
+                        <button
+                          key={preset}
+                          type="button"
+                          onClick={() => setRecipeWeightGrams(preset)}
+                          className={cn(
+                            "px-3 py-1.5 rounded-lg text-xs font-mono tabular-nums font-medium transition-colors cursor-pointer",
+                            recipeWeightGrams === preset
+                              ? "bg-ink text-white"
+                              : "bg-surface-subtle text-ink-muted hover:text-ink"
+                          )}
+                        >
+                          {preset === per100.totalGrams
+                            ? `Tout (${preset} g)`
+                            : preset === halfGrams && preset !== 100 && preset !== 150 && preset !== 200 && preset !== 250 && preset !== 300
+                              ? `½ (${preset} g)`
+                              : `${preset} g`}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-5 gap-2 pt-4 border-t border-line text-center">
+                    <div>
+                      <p className="font-mono tabular-nums text-lg font-semibold text-ink">
+                        {weightPreview.calories}
+                      </p>
+                      <p className="text-[11px] text-ink-subtle">kcal</p>
+                    </div>
+                    <div>
+                      <p className="font-mono tabular-nums text-lg font-semibold text-protein">
+                        {weightPreview.protein} g
+                      </p>
+                      <p className="text-[11px] text-ink-subtle">Protéines</p>
+                    </div>
+                    <div>
+                      <p className="font-mono tabular-nums text-lg font-semibold text-fat">
+                        {weightPreview.fat} g
+                      </p>
+                      <p className="text-[11px] text-ink-subtle">Lipides</p>
+                    </div>
+                    <div>
+                      <p className="font-mono tabular-nums text-lg font-semibold text-sugar">
+                        {weightPreview.sugar} g
+                      </p>
+                      <p className="text-[11px] text-ink-subtle">Sucres</p>
+                    </div>
+                    <div>
+                      <p className="font-mono tabular-nums text-lg font-semibold text-carbs">
+                        {weightPreview.carbs} g
+                      </p>
+                      <p className="text-[11px] text-ink-subtle">Glucides</p>
+                    </div>
+                  </div>
+
+                  <p className="text-[11px] text-ink-subtle">
+                    Besoin d’adapter un ingrédient juste pour ce repas ? Passez en mode{" "}
+                    <button
+                      type="button"
+                      onClick={() => setRecipeLogMode("ingredients")}
+                      className="text-accent font-medium hover:underline cursor-pointer"
+                    >
+                      Par ingrédients
+                    </button>
+                    .
+                  </p>
+                </div>
+              ) : (
+                <>
               {recipeError && (
                 <div className="px-3.5 py-2.5 rounded-xl bg-sugar/10 border border-sugar/25 text-xs font-medium text-sugar">
                   {recipeError}
@@ -757,39 +934,61 @@ export function LogFoodModal({
                   )}
                 </ul>
               </div>
+                </>
+              )}
             </div>
 
             <div className="p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] sm:px-6 border-t border-line bg-surface shrink-0">
-              <button
-                type="button"
-                onClick={() => {
-                  const cleanName = recipeDraftName.trim();
-                  if (!cleanName) {
-                    setRecipeError("Donnez un nom à cette recette.");
-                    return;
-                  }
-                  const valid = recipeDraftIngredients.filter(
-                    (i) => i.name.trim().length > 0 && i.grams > 0
-                  );
-                  if (valid.length === 0) {
-                    setRecipeError("Ajoutez au moins un ingrédient avec un poids supérieur à 0 g.");
-                    return;
-                  }
-                  if (onConfirmLogRecipe) {
-                    onConfirmLogRecipe(selectedRecipe, recipeServings, mealType, {
-                      title: cleanName,
-                      ingredients: valid.map(({ baseGrams: _b, ...item }) => item),
-                    });
-                  }
-                }}
-                className="w-full py-3 bg-accent hover:bg-accent-hover text-white rounded-xl text-sm font-medium inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
-              >
-                <Check className="w-4 h-4" />
-                Ajouter la recette {MEAL_FULL_LABEL[mealType]}
-              </button>
+              {recipeLogMode === "weight" ? (
+                <button
+                  type="button"
+                  disabled={recipeWeightGrams <= 0}
+                  onClick={() => {
+                    if (recipeWeightGrams <= 0) return;
+                    onConfirmLog(
+                      recipeToFoodItem(selectedRecipe),
+                      recipeWeightGrams,
+                      mealType
+                    );
+                  }}
+                  className="w-full py-3 bg-accent hover:bg-accent-hover disabled:opacity-50 text-white rounded-xl text-sm font-medium inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                >
+                  <Check className="w-4 h-4" />
+                  Ajouter {recipeWeightGrams} g {MEAL_FULL_LABEL[mealType]}
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const cleanName = recipeDraftName.trim();
+                    if (!cleanName) {
+                      setRecipeError("Donnez un nom à cette recette.");
+                      return;
+                    }
+                    const valid = recipeDraftIngredients.filter(
+                      (i) => i.name.trim().length > 0 && i.grams > 0
+                    );
+                    if (valid.length === 0) {
+                      setRecipeError("Ajoutez au moins un ingrédient avec un poids supérieur à 0 g.");
+                      return;
+                    }
+                    if (onConfirmLogRecipe) {
+                      onConfirmLogRecipe(selectedRecipe, recipeServings, mealType, {
+                        title: cleanName,
+                        ingredients: valid.map(({ baseGrams: _b, ...item }) => item),
+                      });
+                    }
+                  }}
+                  className="w-full py-3 bg-accent hover:bg-accent-hover text-white rounded-xl text-sm font-medium inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                >
+                  <Check className="w-4 h-4" />
+                  Ajouter la recette {MEAL_FULL_LABEL[mealType]}
+                </button>
+              )}
             </div>
           </div>
-        ) : selectedFood ? (
+          );
+        })() : selectedFood ? (
           <div className="p-6 pb-[calc(1.5rem+env(safe-area-inset-bottom))] sm:pb-6 space-y-5 overflow-y-auto">
             {!editingEntry && (
               <button
@@ -995,7 +1194,7 @@ export function LogFoodModal({
             <div className="flex-1 overflow-y-auto px-3 pb-[calc(1.25rem+env(safe-area-inset-bottom))] sm:pb-4 divide-y divide-line">
               {searchMode === "recipes" ? (
                 <>
-                  {recipeMatches.map(({ recipe, totals }) => (
+                  {recipeMatches.map(({ recipe, per100g }) => (
                     <button
                       key={recipe.id}
                       type="button"
@@ -1012,7 +1211,9 @@ export function LogFoodModal({
                             {recipe.prepMinutes} min
                           </span>
                           <span aria-hidden="true">·</span>
-                          <span>{Math.round(totals.protein)} g P</span>
+                          <span>{per100g.proteinPer100g} g P/100 g</span>
+                          <span aria-hidden="true">·</span>
+                          <span>{per100g.totalGrams} g</span>
                           {recipe.id.startsWith("custom-") && (
                             <>
                               <span aria-hidden="true">·</span>
@@ -1024,7 +1225,7 @@ export function LogFoodModal({
                         </p>
                       </div>
                       <span className="font-mono tabular-nums text-xs text-ink-muted shrink-0">
-                        {Math.round(totals.calories)} kcal
+                        {per100g.caloriesPer100g} kcal/100 g
                       </span>
                     </button>
                   ))}
