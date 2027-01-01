@@ -9,6 +9,7 @@ import {
   UserObjectives,
   WeightEntry,
   WeightGoal,
+  WorkoutProgram,
 } from "../types";
 
 export const LOG_SHEET_DEFAULT_TITLE = "logs";
@@ -29,6 +30,7 @@ export interface BackupCounts {
   waterDays: number;
   foods: number;
   customRecipes: number;
+  customWorkouts: number;
   settings: number;
   totalRows: number;
 }
@@ -142,6 +144,16 @@ export function backupToRows(backup: AppBackupData): (string | number)[][] {
     );
   }
 
+  for (const workout of backup.customWorkouts || []) {
+    push(
+      "programme_exercice",
+      "",
+      `${workout.title} (${workout.durationMin} min · ${workout.exercises.length} ex.)`,
+      workout.id,
+      workout
+    );
+  }
+
   const sortedLogs = [...backup.logEntries].sort((a, b) =>
     a.dateKey === b.dateKey ? a.timestamp - b.timestamp : a.dateKey.localeCompare(b.dateKey)
   );
@@ -208,6 +220,7 @@ export function rowsToBackup(rows: string[][]): {
     waterDays: 0,
     foods: 0,
     customRecipes: 0,
+    customWorkouts: 0,
     settings: 0,
     totalRows: 0,
   };
@@ -221,6 +234,7 @@ export function rowsToBackup(rows: string[][]): {
 
   const foodItems: FoodItem[] = [];
   const customRecipes: Recipe[] = [];
+  const customWorkouts: WorkoutProgram[] = [];
   const logEntries: LogEntry[] = [];
   const weightEntries: WeightEntry[] = [];
   const activities: ActivityEntry[] = [];
@@ -297,6 +311,16 @@ export function rowsToBackup(rows: string[][]): {
           customRecipes.push(parsed as Recipe);
         }
         break;
+      case "programme_exercice":
+        if (
+          parsed &&
+          typeof parsed === "object" &&
+          "title" in parsed &&
+          "exercises" in parsed
+        ) {
+          customWorkouts.push(parsed as WorkoutProgram);
+        }
+        break;
       case "repas":
         if (parsed && typeof parsed === "object" && "dateKey" in parsed) {
           logEntries.push(parsed as LogEntry);
@@ -328,6 +352,7 @@ export function rowsToBackup(rows: string[][]): {
   const data: Partial<AppBackupData> = {};
   if (foodItems.length > 0) data.foodItems = foodItems;
   if (customRecipes.length > 0) data.customRecipes = customRecipes;
+  if (customWorkouts.length > 0) data.customWorkouts = customWorkouts;
   if (logEntries.length > 0) data.logEntries = logEntries;
   if (weightEntries.length > 0) data.weightEntries = weightEntries;
   if (activities.length > 0) data.activities = activities;
@@ -347,6 +372,7 @@ export function rowsToBackup(rows: string[][]): {
     waterDays +
     foodItems.length +
     customRecipes.length +
+    customWorkouts.length +
     settings;
 
   return {
@@ -358,6 +384,7 @@ export function rowsToBackup(rows: string[][]): {
       waterDays,
       foods: foodItems.length,
       customRecipes: customRecipes.length,
+      customWorkouts: customWorkouts.length,
       settings,
       totalRows,
     },
@@ -374,6 +401,9 @@ export function formatBackupSummary(counts: BackupCounts): string {
   if (counts.foods > 0) parts.push(`${counts.foods} aliment${counts.foods > 1 ? "s" : ""}`);
   if (counts.customRecipes > 0) {
     parts.push(`${counts.customRecipes} recette${counts.customRecipes > 1 ? "s" : ""}`);
+  }
+  if (counts.customWorkouts > 0) {
+    parts.push(`${counts.customWorkouts} programme${counts.customWorkouts > 1 ? "s" : ""}`);
   }
   if (parts.length === 0 && counts.settings > 0) {
     parts.push(`${counts.settings} réglage${counts.settings > 1 ? "s" : ""}`);

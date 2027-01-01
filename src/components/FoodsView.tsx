@@ -28,6 +28,8 @@ interface FoodsViewProps {
 
 type Mode = "library" | "api" | "barcode";
 
+const PAGE_SIZE = 80;
+
 export function FoodsView({
   foodItems,
   onLogFood,
@@ -38,6 +40,7 @@ export function FoodsView({
   const [mode, setMode] = useState<Mode>("library");
   const [localQuery, setLocalQuery] = useState("");
   const [categoryFilter, setCategoryFilter] = useState<string>("Tous");
+  const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
 
   const [apiQuery, setApiQuery] = useState("");
   const [apiResults, setApiResults] = useState<FoodItem[]>([]);
@@ -74,6 +77,15 @@ export function FoodsView({
       );
     });
   }, [foodItems, localQuery, categoryFilter]);
+
+  useEffect(() => {
+    setVisibleCount(PAGE_SIZE);
+  }, [localQuery, categoryFilter]);
+
+  const visibleLocal = useMemo(
+    () => filteredLocal.slice(0, visibleCount),
+    [filteredLocal, visibleCount]
+  );
 
   const runApiSearch = async (queryText: string) => {
     const trimmed = queryText.trim();
@@ -260,7 +272,7 @@ export function FoodsView({
                   .
                 </div>
               ) : (
-                filteredLocal.map((item) => (
+                visibleLocal.map((item) => (
                   <div key={item.id} className="p-4 flex items-start justify-between gap-3">
                     <div className="min-w-0 flex-1 space-y-1">
                       <p className="text-sm font-medium text-ink leading-snug">
@@ -334,7 +346,7 @@ export function FoodsView({
                       </td>
                     </tr>
                   ) : (
-                    filteredLocal.map((item) => (
+                    visibleLocal.map((item) => (
                       <tr
                         key={item.id}
                         className="hover:bg-surface-subtle/50 transition-colors"
@@ -386,6 +398,22 @@ export function FoodsView({
                 </tbody>
               </table>
             </div>
+
+            {filteredLocal.length > visibleLocal.length && (
+              <div className="border-t border-line px-4 py-3.5 flex flex-col sm:flex-row items-center justify-between gap-2.5 bg-surface-subtle/30">
+                <p className="text-xs text-ink-subtle tabular-nums">
+                  Affichage de {visibleLocal.length} sur {filteredLocal.length} aliments
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setVisibleCount((prev) => prev + PAGE_SIZE)}
+                  className="px-4 py-2 rounded-xl text-xs font-medium bg-surface border border-line text-ink hover:border-accent hover:text-accent transition-colors cursor-pointer"
+                >
+                  Afficher plus ({filteredLocal.length - visibleLocal.length} restant
+                  {filteredLocal.length - visibleLocal.length > 1 ? "s" : ""})
+                </button>
+              </div>
+            )}
           </section>
         </div>
       )}

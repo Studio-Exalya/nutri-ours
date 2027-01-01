@@ -93,7 +93,7 @@ interface DiaryViewProps {
   onUpdateFasting: (next: FastingState) => void;
   onAddWeight: (weight: number, dateKey: string, note?: string) => void;
   onOpenObjectives: () => void;
-  onNavigateTab: (tab: "diary" | "planner" | "diets" | "foods" | "shopping" | "weight") => void;
+  onNavigateTab: (tab: "diary" | "planner" | "diets" | "workouts" | "foods" | "shopping" | "weight") => void;
   layoutVersion?: number;
 }
 

@@ -14,6 +14,7 @@ import {
   UserObjectives,
   WeightEntry,
   WeightGoal,
+  WorkoutProgram,
 } from "../types";
 import { DEFAULT_FOOD_ITEMS } from "../data/defaultFoods";
 
@@ -33,6 +34,7 @@ const STORAGE_KEYS = {
   DIARY_LAYOUT: "weightwise_diary_layout",
   MEAL_PLAN: "weightwise_meal_plan",
   CUSTOM_RECIPES: "weightwise_custom_recipes",
+  CUSTOM_WORKOUTS: "weightwise_custom_workouts",
 };
 
 export const ALL_DIARY_PANELS: DiaryPanelId[] = [
@@ -89,56 +91,109 @@ function safeParse<T>(raw: string | null, fallback: T): T {
   }
 }
 
+const LEGACY_CATEGORY_MAP: Record<string, string> = {
+  proteins: "Protéines",
+  protein: "Protéines",
+  dairy: "Laitiers",
+  grains: "Céréales",
+  legumes: "Légumineuses",
+  vegetables: "Légumes",
+  vegetable: "Légumes",
+  fruit: "Fruits",
+  fruits: "Fruits",
+  fats: "Lipides",
+  fat: "Lipides",
+  nuts: "Noix",
+  nut: "Noix",
+  extras: "Extras",
+  extra: "Extras",
+  custom: "Personnalisé",
+  "imported via api": "Importé via API",
+};
+
+function normalizeCategory(category: string | undefined, source?: FoodItem["source"]): string {
+  const trimmed = (category || "").trim();
+  if (!trimmed) {
+    return source === "api" ? "Importé via API" : "Personnalisé";
+  }
+  return LEGACY_CATEGORY_MAP[trimmed.toLowerCase()] || trimmed;
+}
+
+function mergeFoodItemsWithDefaults(stored: Partial<FoodItem>[]): {
+  items: FoodItem[];
+  changed: boolean;
+} {
+  if (stored.length === 0) {
+    return { items: [...DEFAULT_FOOD_ITEMS], changed: true };
+  }
+
+  const defaultById = new Map(DEFAULT_FOOD_ITEMS.map((d) => [d.id, d]));
+  let changed = false;
+
+  const migrated: FoodItem[] = stored.map((item) => {
+    const def = item.id ? defaultById.get(item.id) : undefined;
+    if (def) {
+      if (
+        item.name !== def.name ||
+        item.category !== def.category ||
+        item.caloriesPer100g !== def.caloriesPer100g ||
+        item.proteinPer100g !== def.proteinPer100g ||
+        item.fatPer100g !== def.fatPer100g ||
+        item.carbsPer100g !== def.carbsPer100g ||
+        item.source !== def.source
+      ) {
+        changed = true;
+      }
+      return def;
+    }
+    const source = item.source || "custom";
+    const category = normalizeCategory(item.category, source);
+    if (category !== item.category) {
+      changed = true;
+    }
+    return {
+      id: item.id || crypto.randomUUID(),
+      name: item.name || "Aliment",
+      brand: item.brand,
+      barcode: item.barcode,
+      category,
+      caloriesPer100g: Number(item.caloriesPer100g) || 0,
+      proteinPer100g: Number(item.proteinPer100g) || 0,
+      fatPer100g: Number(item.fatPer100g) || 0,
+      sugarPer100g: Number(item.sugarPer100g) || 0,
+      carbsPer100g: Number(item.carbsPer100g ?? 0),
+      fiberPer100g: item.fiberPer100g,
+      nutriScore: item.nutriScore,
+      servingGrams: item.servingGrams || 100,
+      source,
+    };
+  });
+
+  const existingIds = new Set(migrated.map((f) => f.id));
+  for (const def of DEFAULT_FOOD_ITEMS) {
+    if (!existingIds.has(def.id)) {
+      migrated.push(def);
+      changed = true;
+    }
+  }
+
+  return { items: migrated, changed };
+}
+
 export const storageService = {
+  mergeWithDefaultFoods: (items: Partial<FoodItem>[]): FoodItem[] =>
+    mergeFoodItemsWithDefaults(items).items,
+
   getFoodItems: (): FoodItem[] => {
     const stored = safeParse<Partial<FoodItem>[]>(
       localStorage.getItem(STORAGE_KEYS.FOOD_ITEMS),
       []
     );
-    if (stored.length === 0) {
-      localStorage.setItem(STORAGE_KEYS.FOOD_ITEMS, JSON.stringify(DEFAULT_FOOD_ITEMS));
-      return DEFAULT_FOOD_ITEMS;
-    }
-
-    const defaultById = new Map(DEFAULT_FOOD_ITEMS.map((d) => [d.id, d]));
-
-    const migrated: FoodItem[] = stored.map((item) => {
-      const def = item.id ? defaultById.get(item.id) : undefined;
-      if (def) {
-        return def;
-      }
-      return {
-        id: item.id || crypto.randomUUID(),
-        name: item.name || "Aliment",
-        brand: item.brand,
-        barcode: item.barcode,
-        category:
-          item.category ||
-          (item.source === "api" ? "Importé via API" : "Personnalisé"),
-        caloriesPer100g: Number(item.caloriesPer100g) || 0,
-        proteinPer100g: Number(item.proteinPer100g) || 0,
-        fatPer100g: Number(item.fatPer100g) || 0,
-        sugarPer100g: Number(item.sugarPer100g) || 0,
-        carbsPer100g: Number(item.carbsPer100g ?? 0),
-        fiberPer100g: item.fiberPer100g,
-        nutriScore: item.nutriScore,
-        servingGrams: item.servingGrams || 100,
-        source: item.source || "custom",
-      };
-    });
-
-    const existingIds = new Set(migrated.map((f) => f.id));
-    let changed = false;
-    for (const def of DEFAULT_FOOD_ITEMS) {
-      if (!existingIds.has(def.id)) {
-        migrated.push(def);
-        changed = true;
-      }
-    }
+    const { items, changed } = mergeFoodItemsWithDefaults(stored);
     if (changed) {
-      localStorage.setItem(STORAGE_KEYS.FOOD_ITEMS, JSON.stringify(migrated));
+      localStorage.setItem(STORAGE_KEYS.FOOD_ITEMS, JSON.stringify(items));
     }
-    return migrated;
+    return items;
   },
 
   saveFoodItem: (item: FoodItem): FoodItem[] => {
@@ -184,6 +239,10 @@ export const storageService = {
         protein: Number(e.protein) || 0,
         carbs: Number(e.carbs) || 0,
         calories: Number(e.calories) || 0,
+        recipeGroupId: e.recipeGroupId,
+        recipeId: e.recipeId,
+        recipeName: e.recipeName,
+        recipeServings: e.recipeServings,
       };
     });
   },
@@ -412,5 +471,17 @@ export const storageService = {
 
   saveCustomRecipes: (recipes: Recipe[]) => {
     localStorage.setItem(STORAGE_KEYS.CUSTOM_RECIPES, JSON.stringify(recipes));
+  },
+
+  getCustomWorkouts: (): WorkoutProgram[] => {
+    const raw = safeParse<WorkoutProgram[]>(
+      localStorage.getItem(STORAGE_KEYS.CUSTOM_WORKOUTS),
+      []
+    );
+    return Array.isArray(raw) ? raw : [];
+  },
+
+  saveCustomWorkouts: (workouts: WorkoutProgram[]) => {
+    localStorage.setItem(STORAGE_KEYS.CUSTOM_WORKOUTS, JSON.stringify(workouts));
   },
 };

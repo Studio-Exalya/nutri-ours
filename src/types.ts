@@ -196,6 +196,40 @@ export interface PlannedMeal {
   updatedAt?: number;
 }
 
+export type WorkoutGoal =
+  | "weight_loss"
+  | "muscle_gain"
+  | "maintenance"
+  | "light_activity";
+
+export type WorkoutLevel = "debutant" | "intermediaire" | "avance";
+
+export interface WorkoutExercise {
+  name: string;
+  sets: number;
+  reps: string;
+  restSeconds: number;
+  notes?: string;
+  videoUrl?: string;
+}
+
+export interface WorkoutProgram {
+  id: string;
+  title: string;
+  goal: WorkoutGoal;
+  level: WorkoutLevel;
+  equipment: string;
+  durationMin: number;
+  frequencyPerWeek: number;
+  estimatedCalories: number;
+  summary: string;
+  warmup: string;
+  cooldown: string;
+  exercises: WorkoutExercise[];
+  sources?: string[];
+  isCustom?: boolean;
+}
+
 export interface AppBackupData {
   foodItems: FoodItem[];
   logEntries: LogEntry[];
@@ -209,4 +243,5 @@ export interface AppBackupData {
   favoriteRecipeIds: string[];
   diaryLayout: DiaryLayout;
   customRecipes?: Recipe[];
+  customWorkouts?: WorkoutProgram[];
 }

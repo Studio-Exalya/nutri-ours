@@ -3,6 +3,7 @@ import {
   BookOpen,
   CalendarDays,
   CalendarRange,
+  Dumbbell,
   FileSpreadsheet,
   Plus,
   Scale,
@@ -28,6 +29,7 @@ import {
   UserObjectives,
   WeightEntry,
   WeightGoal,
+  WorkoutProgram,
 } from "./types";
 import { RECIPES } from "./data/recipes";
 import { mergeShoppingItems, recipeToShoppingAdditions } from "./lib/shopping";
@@ -41,6 +43,7 @@ import { useGoogleSheetsSync } from "./hooks/useGoogleSheetsSync";
 import { DiaryView } from "./components/DiaryView";
 import { WeeklyPlanView } from "./components/WeeklyPlanView";
 import { DietPlansView } from "./components/DietPlansView";
+import { WorkoutsView } from "./components/WorkoutsView";
 import { FoodsView } from "./components/FoodsView";
 import { ShoppingListView } from "./components/ShoppingListView";
 import { WeightView } from "./components/WeightView";
@@ -53,7 +56,7 @@ import { GoogleSheetsSyncModal } from "./components/GoogleSheetsSyncModal";
 import { BearLogo, BearPawIcon } from "./components/BearLogo";
 import { cn } from "./lib/utils";
 
-type TabId = "diary" | "planner" | "diets" | "foods" | "shopping" | "weight";
+type TabId = "diary" | "planner" | "diets" | "workouts" | "foods" | "shopping" | "weight";
 
 const NAV_ITEMS: {
   id: TabId;
@@ -64,6 +67,7 @@ const NAV_ITEMS: {
   { id: "diary", label: "Journal", icon: CalendarDays },
   { id: "planner", label: "Planning", mobileLabel: "Planning", icon: CalendarRange },
   { id: "diets", label: "Régimes", icon: BookOpen },
+  { id: "workouts", label: "Exercices", mobileLabel: "Sport", icon: Dumbbell },
   { id: "foods", label: "Aliments", icon: UtensilsCrossed },
   { id: "shopping", label: "Courses", icon: ShoppingCart },
   { id: "weight", label: "Poids", icon: Scale },
@@ -124,6 +128,9 @@ export default function App() {
   const [customRecipes, setCustomRecipes] = useState<Recipe[]>(() =>
     storageService.getCustomRecipes()
   );
+  const [customWorkouts, setCustomWorkouts] = useState<WorkoutProgram[]>(() =>
+    storageService.getCustomWorkouts()
+  );
   const [shoppingItems, setShoppingItems] = useState<ShoppingItem[]>(() =>
     storageService.getShoppingList()
   );
@@ -167,6 +174,7 @@ export default function App() {
     favoriteRecipeIds,
     diaryLayout: storageService.getDiaryLayout(),
     customRecipes,
+    customWorkouts,
   });
   backupDataRef.current = {
     foodItems,
@@ -181,6 +189,7 @@ export default function App() {
     favoriteRecipeIds,
     diaryLayout: storageService.getDiaryLayout(),
     customRecipes,
+    customWorkouts,
   };
   const isInitialBackupMountRef = useRef(true);
   const skipNextBackupRef = useRef(false);
@@ -546,6 +555,35 @@ export default function App() {
     setToast("Recette supprimée");
   };
 
+  const handleSaveCustomWorkout = (program: WorkoutProgram) => {
+    const exists = customWorkouts.some((w) => w.id === program.id);
+    const next = exists
+      ? customWorkouts.map((w) => (w.id === program.id ? program : w))
+      : [program, ...customWorkouts];
+    setCustomWorkouts(next);
+    storageService.saveCustomWorkouts(next);
+    setToast(
+      exists
+        ? `Programme « ${program.title} » mis à jour`
+        : `Programme « ${program.title} » créé`
+    );
+  };
+
+  const handleDeleteCustomWorkout = (id: string) => {
+    const next = customWorkouts.filter((w) => w.id !== id);
+    setCustomWorkouts(next);
+    storageService.saveCustomWorkouts(next);
+    setToast("Programme supprimé");
+  };
+
+  const handleLogWorkout = (program: WorkoutProgram) => {
+    handleAddActivity(
+      program.title,
+      program.durationMin,
+      program.estimatedCalories
+    );
+  };
+
   const handleReplaceShoppingItems = useCallback((next: ShoppingItem[]) => {
     shoppingItemsRef.current = next;
     setShoppingItems(next);
@@ -595,14 +633,16 @@ export default function App() {
         data.weightGoal ||
         data.activeDietId ||
         data.favoriteRecipeIds ||
-        data.customRecipes
+        data.customRecipes ||
+        data.customWorkouts
     );
     if (updatesWatchedState) {
       skipNextBackupRef.current = true;
     }
     if (data.foodItems) {
-      setFoodItems(data.foodItems);
-      storageService.saveFoodItems(data.foodItems);
+      const mergedFoods = storageService.mergeWithDefaultFoods(data.foodItems);
+      setFoodItems(mergedFoods);
+      storageService.saveFoodItems(mergedFoods);
     }
     if (data.logEntries) {
       setLogEntries(data.logEntries);
@@ -644,6 +684,10 @@ export default function App() {
       setCustomRecipes(data.customRecipes);
       storageService.saveCustomRecipes(data.customRecipes);
     }
+    if (data.customWorkouts) {
+      setCustomWorkouts(data.customWorkouts);
+      storageService.saveCustomWorkouts(data.customWorkouts);
+    }
     if (data.diaryLayout) {
       storageService.saveDiaryLayout(data.diaryLayout);
       setDiaryLayoutVersion((v) => v + 1);
@@ -684,6 +728,7 @@ export default function App() {
     activeDietId,
     favoriteRecipeIds,
     customRecipes,
+    customWorkouts,
     sheetsSync.scheduleLogBackup,
   ]);
 
@@ -1090,6 +1135,15 @@ export default function App() {
             />
           )}
 
+          {activeTab === "workouts" && (
+            <WorkoutsView
+              customWorkouts={customWorkouts}
+              onSaveCustomWorkout={handleSaveCustomWorkout}
+              onDeleteCustomWorkout={handleDeleteCustomWorkout}
+              onLogWorkout={handleLogWorkout}
+            />
+          )}
+
           {activeTab === "foods" && (
             <FoodsView
               foodItems={foodItems}
@@ -1138,7 +1192,7 @@ export default function App() {
       </main>
 
       {/* Navigation mobile */}
-      <nav className="lg:hidden fixed bottom-0 inset-x-0 z-30 h-[calc(4rem+env(safe-area-inset-bottom))] pb-[env(safe-area-inset-bottom)] bg-surface/95 backdrop-blur-md border-t border-line grid grid-cols-6">
+      <nav className="lg:hidden fixed bottom-0 inset-x-0 z-30 h-[calc(4rem+env(safe-area-inset-bottom))] pb-[env(safe-area-inset-bottom)] bg-surface/95 backdrop-blur-md border-t border-line grid grid-cols-7">
         {NAV_ITEMS.map((item) => {
           const Icon = item.icon;
           const active = activeTab === item.id;
@@ -1163,7 +1217,7 @@ export default function App() {
                   </span>
                 )}
               </span>
-              <span className="text-[10px] font-medium leading-none truncate max-w-full">
+              <span className="text-[9.5px] sm:text-[10px] font-medium leading-none truncate max-w-full">
                 {item.mobileLabel || item.label}
               </span>
             </button>

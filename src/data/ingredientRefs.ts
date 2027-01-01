@@ -56,7 +56,7 @@ export const ING: Record<string, NutritionBase> = {
   skyr: { name: "Skyr nature (0 % MG)", kcal: 63, p: 11, f: 0.2, s: 3.9, c: 4 },
   yaourtGrec: { name: "Yaourt grec (0 % MG)", kcal: 59, p: 10.2, f: 0.4, s: 3.2, c: 3.6 },
   fromageBlanc0: { name: "Fromage blanc (0 % MG)", kcal: 48, p: 8, f: 0.2, s: 3.5, c: 3.6 },
-  cottage: { name: "Cottage cheese (allégé)", kcal: 81, p: 11.1, f: 2.3, s: 3.6, c: 3.8 },
+  cottage: { name: "Fromage blanc frais allégé", kcal: 81, p: 11.1, f: 2.3, s: 3.6, c: 3.8 },
   ricotta: { name: "Ricotta légère", kcal: 128, p: 11, f: 8, s: 2.8, c: 3.2 },
   feta: { name: "Feta", kcal: 264, p: 14.2, f: 21.3, s: 0.8, c: 4.1 },
   mozzaLight: { name: "Mozzarella allégée", kcal: 158, p: 20, f: 8.5, s: 0.8, c: 1 },
