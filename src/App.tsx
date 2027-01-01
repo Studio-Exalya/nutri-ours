@@ -14,11 +14,13 @@ import { subDays } from "date-fns";
 import {
   ActivityEntry,
   AppBackupData,
+  DietMealItem,
   DietPlan,
   FastingState,
   FoodItem,
   GoogleSheetConfig,
   LogEntry,
+  LoggedRecipeGroup,
   MealType,
   PlannedMeal,
   Recipe,
@@ -43,6 +45,8 @@ import { FoodsView } from "./components/FoodsView";
 import { ShoppingListView } from "./components/ShoppingListView";
 import { WeightView } from "./components/WeightView";
 import { LogFoodModal } from "./components/LogFoodModal";
+import { EditLoggedRecipeModal } from "./components/EditLoggedRecipeModal";
+import { CreateRecipeModal } from "./components/CreateRecipeModal";
 import { NewFoodModal } from "./components/NewFoodModal";
 import { ObjectivesModal } from "./components/ObjectivesModal";
 import { GoogleSheetsSyncModal } from "./components/GoogleSheetsSyncModal";
@@ -117,6 +121,9 @@ export default function App() {
   const [favoriteRecipeIds, setFavoriteRecipeIds] = useState<string[]>(() =>
     storageService.getFavoriteRecipes()
   );
+  const [customRecipes, setCustomRecipes] = useState<Recipe[]>(() =>
+    storageService.getCustomRecipes()
+  );
   const [shoppingItems, setShoppingItems] = useState<ShoppingItem[]>(() =>
     storageService.getShoppingList()
   );
@@ -136,8 +143,13 @@ export default function App() {
     getDefaultMealTypeByHour()
   );
   const [logModalFood, setLogModalFood] = useState<FoodItem | null>(null);
+  const [logModalInitialRecipe, setLogModalInitialRecipe] = useState<Recipe | null>(null);
   const [editingEntry, setEditingEntry] = useState<LogEntry | null>(null);
+  const [editingRecipeGroup, setEditingRecipeGroup] =
+    useState<LoggedRecipeGroup | null>(null);
   const [isNewFoodModalOpen, setIsNewFoodModalOpen] = useState(false);
+  const [isNewRecipeFromLogOpen, setIsNewRecipeFromLogOpen] = useState(false);
+  const [pendingRecipeMealType, setPendingRecipeMealType] = useState<MealType>("lunch");
   const [isObjectivesModalOpen, setIsObjectivesModalOpen] = useState(false);
   const [isSyncModalOpen, setIsSyncModalOpen] = useState(false);
   const [diaryLayoutVersion, setDiaryLayoutVersion] = useState(0);
@@ -154,6 +166,7 @@ export default function App() {
     activeDietId,
     favoriteRecipeIds,
     diaryLayout: storageService.getDiaryLayout(),
+    customRecipes,
   });
   backupDataRef.current = {
     foodItems,
@@ -167,6 +180,7 @@ export default function App() {
     activeDietId,
     favoriteRecipeIds,
     diaryLayout: storageService.getDiaryLayout(),
+    customRecipes,
   };
   const isInitialBackupMountRef = useRef(true);
   const skipNextBackupRef = useRef(false);
@@ -201,6 +215,7 @@ export default function App() {
 
   const openAddFood = (mealType?: MealType, food: FoodItem | null = null) => {
     setEditingEntry(null);
+    setLogModalInitialRecipe(null);
     setLogModalMealType(mealType ?? getDefaultMealTypeByHour());
     setLogModalFood(food);
     setIsLogModalOpen(true);
@@ -403,28 +418,97 @@ export default function App() {
     setToast(`Journée complète « ${plan.name} » ajoutée au journal`);
   };
 
-  const handleLogRecipe = (recipe: Recipe, mealType: MealType) => {
-    const entries: LogEntry[] = recipe.ingredients.map((item) => {
-      const factor = item.grams / 100;
+  const buildRecipeLogEntries = (
+    recipe: Recipe,
+    dateKey: string,
+    mealType: MealType,
+    servings = 1
+  ): LogEntry[] => {
+    const recipeGroupId = crypto.randomUUID();
+    const baseTimestamp = Date.now();
+    return recipe.ingredients.map((item, idx) => {
+      const factor = (item.grams * servings) / 100;
       return {
         id: crypto.randomUUID(),
-        dateKey: selectedDateKey,
+        dateKey,
         mealType,
         foodId: `recipe-${recipe.id}-${item.name.toLowerCase().replace(/\s+/g, "-")}`,
         foodName: item.name,
-        weightGrams: item.grams,
-        timestamp: Date.now(),
+        weightGrams: Math.round(item.grams * servings),
+        timestamp: baseTimestamp + idx,
         calories: item.caloriesPer100g * factor,
         protein: item.proteinPer100g * factor,
         fat: item.fatPer100g * factor,
         sugar: item.sugarPer100g * factor,
         carbs: item.carbsPer100g * factor,
+        recipeGroupId,
+        recipeId: recipe.id,
+        recipeName: recipe.title,
+        recipeServings: servings,
       };
     });
+  };
+
+  const handleLogRecipe = (recipe: Recipe, mealType: MealType) => {
+    const entries = buildRecipeLogEntries(recipe, selectedDateKey, mealType, 1);
     const next = [...logEntries, ...entries];
     setLogEntries(next);
     storageService.saveLogEntries(next);
-    setToast(`Recette ajoutée ${MEAL_TOAST_LABEL[mealType]}`);
+    setToast(`Recette « ${recipe.title} » ajoutée ${MEAL_TOAST_LABEL[mealType]}`);
+  };
+
+  const handleConfirmLogRecipe = (
+    recipe: Recipe,
+    servings: number,
+    mealType: MealType,
+    variant?: { title: string; ingredients: DietMealItem[] }
+  ) => {
+    const entries = variant
+      ? buildRecipeLogEntries(
+          { ...recipe, title: variant.title, ingredients: variant.ingredients },
+          selectedDateKey,
+          mealType,
+          1
+        ).map((entry) => ({ ...entry, recipeServings: servings }))
+      : buildRecipeLogEntries(recipe, selectedDateKey, mealType, servings);
+    const displayName = variant?.title || recipe.title;
+    const next = [...logEntries, ...entries];
+    setLogEntries(next);
+    storageService.saveLogEntries(next);
+    setIsLogModalOpen(false);
+    setLogModalInitialRecipe(null);
+    setToast(`Recette « ${displayName} » ajoutée ${MEAL_TOAST_LABEL[mealType]}`);
+  };
+
+  const handleSaveRecipeGroupVariant = (
+    recipeGroupId: string,
+    updatedEntries: LogEntry[]
+  ) => {
+    const firstIdx = logEntries.findIndex(
+      (e) => e.recipeGroupId === recipeGroupId
+    );
+    const withoutGroup = logEntries.filter(
+      (e) => e.recipeGroupId !== recipeGroupId
+    );
+    const next =
+      firstIdx >= 0
+        ? [
+            ...withoutGroup.slice(0, firstIdx),
+            ...updatedEntries,
+            ...withoutGroup.slice(firstIdx),
+          ]
+        : [...withoutGroup, ...updatedEntries];
+    setLogEntries(next);
+    storageService.saveLogEntries(next);
+    setEditingRecipeGroup(null);
+    setToast("Variante du repas mise à jour (recette de base inchangée)");
+  };
+
+  const handleDeleteRecipeGroup = (recipeGroupId: string) => {
+    const next = logEntries.filter((e) => e.recipeGroupId !== recipeGroupId);
+    setLogEntries(next);
+    storageService.saveLogEntries(next);
+    setToast("Recette retirée du journal");
   };
 
   const handleToggleFavoriteRecipe = (recipeId: string) => {
@@ -434,6 +518,32 @@ export default function App() {
       : [...favoriteRecipeIds, recipeId];
     setFavoriteRecipeIds(next);
     storageService.saveFavoriteRecipes(next);
+  };
+
+  const handleSaveCustomRecipe = (recipe: Recipe) => {
+    const exists = customRecipes.some((r) => r.id === recipe.id);
+    const next = exists
+      ? customRecipes.map((r) => (r.id === recipe.id ? recipe : r))
+      : [recipe, ...customRecipes];
+    setCustomRecipes(next);
+    storageService.saveCustomRecipes(next);
+    setToast(
+      exists
+        ? `Recette « ${recipe.title} » mise à jour`
+        : `Recette « ${recipe.title} » créée`
+    );
+  };
+
+  const handleDeleteCustomRecipe = (id: string) => {
+    const next = customRecipes.filter((r) => r.id !== id);
+    setCustomRecipes(next);
+    storageService.saveCustomRecipes(next);
+    if (favoriteRecipeIds.includes(id)) {
+      const nextFavs = favoriteRecipeIds.filter((fid) => fid !== id);
+      setFavoriteRecipeIds(nextFavs);
+      storageService.saveFavoriteRecipes(nextFavs);
+    }
+    setToast("Recette supprimée");
   };
 
   const handleReplaceShoppingItems = useCallback((next: ShoppingItem[]) => {
@@ -484,7 +594,8 @@ export default function App() {
         data.objectives ||
         data.weightGoal ||
         data.activeDietId ||
-        data.favoriteRecipeIds
+        data.favoriteRecipeIds ||
+        data.customRecipes
     );
     if (updatesWatchedState) {
       skipNextBackupRef.current = true;
@@ -529,6 +640,10 @@ export default function App() {
       setFavoriteRecipeIds(data.favoriteRecipeIds);
       storageService.saveFavoriteRecipes(data.favoriteRecipeIds);
     }
+    if (data.customRecipes) {
+      setCustomRecipes(data.customRecipes);
+      storageService.saveCustomRecipes(data.customRecipes);
+    }
     if (data.diaryLayout) {
       storageService.saveDiaryLayout(data.diaryLayout);
       setDiaryLayoutVersion((v) => v + 1);
@@ -568,6 +683,7 @@ export default function App() {
     weightGoal,
     activeDietId,
     favoriteRecipeIds,
+    customRecipes,
     sheetsSync.scheduleLogBackup,
   ]);
 
@@ -731,29 +847,13 @@ export default function App() {
 
   const handleLogPlannedMeal = (meal: PlannedMeal) => {
     const recipe = meal.recipeId
-      ? RECIPES.find((r) => r.id === meal.recipeId)
+      ? [...customRecipes, ...RECIPES].find((r) => r.id === meal.recipeId)
       : undefined;
     const servings = meal.servings || 1;
     let entries: LogEntry[];
 
     if (recipe) {
-      entries = recipe.ingredients.map((item) => {
-        const factor = (item.grams * servings) / 100;
-        return {
-          id: crypto.randomUUID(),
-          dateKey: meal.dateKey,
-          mealType: meal.mealType,
-          foodId: `recipe-${recipe.id}-${item.name.toLowerCase().replace(/\s+/g, "-")}`,
-          foodName: item.name,
-          weightGrams: Math.round(item.grams * servings),
-          timestamp: Date.now(),
-          calories: item.caloriesPer100g * factor,
-          protein: item.proteinPer100g * factor,
-          fat: item.fatPer100g * factor,
-          sugar: item.sugarPer100g * factor,
-          carbs: item.carbsPer100g * factor,
-        };
-      });
+      entries = buildRecipeLogEntries(recipe, meal.dateKey, meal.mealType, servings);
     } else {
       entries = [
         {
@@ -934,11 +1034,14 @@ export default function App() {
               onOpenAddFood={(meal) => openAddFood(meal)}
               onEditLogEntry={(entry) => {
                 setEditingEntry(entry);
+                setLogModalInitialRecipe(null);
                 setLogModalMealType(entry.mealType);
                 setLogModalFood(null);
                 setIsLogModalOpen(true);
               }}
               onDeleteLogEntry={handleDeleteLogEntry}
+              onEditRecipeGroup={setEditingRecipeGroup}
+              onDeleteRecipeGroup={handleDeleteRecipeGroup}
               onAdjustWater={handleAdjustWater}
               onAddActivity={handleAddActivity}
               onDeleteActivity={handleDeleteActivity}
@@ -955,6 +1058,7 @@ export default function App() {
               shoppingItems={shoppingItems}
               objectives={objectives}
               favoriteRecipeIds={favoriteRecipeIds}
+              customRecipes={customRecipes}
               sheetConfig={sheetConfig}
               sync={sheetsSync}
               onUpdateSheetConfig={handleUpdateSheetConfig}
@@ -973,12 +1077,16 @@ export default function App() {
             <DietPlansView
               activeDietId={activeDietId}
               favoriteRecipeIds={favoriteRecipeIds}
+              customRecipes={customRecipes}
+              foodItems={foodItems}
               onApplyPlan={handleApplyDietPlan}
               onLogPlanMeal={handleLogPlanMeal}
               onLogFullPlanDay={handleLogFullPlanDay}
               onLogRecipe={handleLogRecipe}
               onAddRecipeToShoppingList={handleAddRecipeToShoppingList}
               onToggleFavoriteRecipe={handleToggleFavoriteRecipe}
+              onSaveCustomRecipe={handleSaveCustomRecipe}
+              onDeleteCustomRecipe={handleDeleteCustomRecipe}
             />
           )}
 
@@ -996,6 +1104,7 @@ export default function App() {
             <ShoppingListView
               items={shoppingItems}
               foodItems={foodItems}
+              customRecipes={customRecipes}
               plannedMealsCount={
                 plannedMeals.filter((m) => !isDisabledSlot(m)).length
               }
@@ -1066,15 +1175,48 @@ export default function App() {
         isOpen={isLogModalOpen}
         initialMealType={logModalMealType}
         initialFood={logModalFood}
+        initialRecipe={logModalInitialRecipe}
         editingEntry={editingEntry}
         foodItems={foodItems}
+        customRecipes={customRecipes}
         onClose={() => {
           setIsLogModalOpen(false);
           setEditingEntry(null);
+          setLogModalInitialRecipe(null);
         }}
         onConfirmLog={handleConfirmLog}
+        onConfirmLogRecipe={handleConfirmLogRecipe}
         onUpdateLog={handleUpdateLog}
         onOpenNewFoodModal={() => setIsNewFoodModalOpen(true)}
+        onOpenNewRecipeModal={(mealType) => {
+          setPendingRecipeMealType(mealType);
+          setIsNewRecipeFromLogOpen(true);
+        }}
+      />
+
+      <CreateRecipeModal
+        isOpen={isNewRecipeFromLogOpen}
+        editingRecipe={null}
+        foodItems={foodItems}
+        onClose={() => setIsNewRecipeFromLogOpen(false)}
+        onSave={(recipe) => {
+          handleSaveCustomRecipe(recipe);
+          setIsNewRecipeFromLogOpen(false);
+          setEditingEntry(null);
+          setLogModalFood(null);
+          setLogModalMealType(pendingRecipeMealType);
+          setLogModalInitialRecipe(recipe);
+          setIsLogModalOpen(true);
+        }}
+      />
+
+      <EditLoggedRecipeModal
+        isOpen={Boolean(editingRecipeGroup)}
+        group={editingRecipeGroup}
+        foodItems={foodItems}
+        onClose={() => setEditingRecipeGroup(null)}
+        onSave={handleSaveRecipeGroupVariant}
+        onDeleteGroup={handleDeleteRecipeGroup}
       />
 
       <NewFoodModal

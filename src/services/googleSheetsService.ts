@@ -1020,6 +1020,7 @@ export async function inspectLogSheet(
         activities: 0,
         waterDays: 0,
         foods: 0,
+        customRecipes: 0,
         settings: 0,
         totalRows: 0,
       },

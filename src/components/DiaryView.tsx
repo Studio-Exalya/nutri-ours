@@ -33,6 +33,10 @@ import {
   RotateCcw,
   X,
   Check,
+  Eye,
+  EyeOff,
+  ChefHat,
+  ChevronDown,
 } from "lucide-react";
 import {
   ActivityEntry,
@@ -41,6 +45,7 @@ import {
   DiaryPanelId,
   FastingState,
   LogEntry,
+  LoggedRecipeGroup,
   MealType,
   UserObjectives,
   WeightEntry,
@@ -80,6 +85,8 @@ interface DiaryViewProps {
   onOpenAddFood: (mealType: MealType) => void;
   onEditLogEntry: (entry: LogEntry) => void;
   onDeleteLogEntry: (id: string) => void;
+  onEditRecipeGroup?: (group: LoggedRecipeGroup) => void;
+  onDeleteRecipeGroup?: (recipeGroupId: string) => void;
   onAdjustWater: (deltaMl: number) => void;
   onAddActivity: (name: string, durationMin: number, caloriesBurned: number) => void;
   onDeleteActivity: (id: string) => void;
@@ -123,6 +130,8 @@ export function DiaryView({
   onOpenAddFood,
   onEditLogEntry,
   onDeleteLogEntry,
+  onEditRecipeGroup,
+  onDeleteRecipeGroup,
   onAdjustWater,
   onAddActivity,
   onDeleteActivity,
@@ -150,6 +159,17 @@ export function DiaryView({
   const [isCustomizing, setIsCustomizing] = useState(false);
   const [draggingId, setDraggingId] = useState<DiaryPanelId | null>(null);
   const [dragOverTarget, setDragOverTarget] = useState<string | null>(null);
+  const [expandedRecipeGroups, setExpandedRecipeGroups] = useState<
+    Record<string, boolean>
+  >({});
+  const [energyMealFilter, setEnergyMealFilter] = useState<"all" | MealType>("all");
+
+  const toggleRecipeGroup = (groupId: string) => {
+    setExpandedRecipeGroups((prev) => ({
+      ...prev,
+      [groupId]: !prev[groupId],
+    }));
+  };
 
   const updateLayout = (next: DiaryLayout) => {
     setLayout(next);
@@ -166,6 +186,24 @@ export function DiaryView({
     [flatOrder]
   );
 
+  const hiddenMealSet = useMemo(
+    () => new Set<MealType>(layout.hiddenMeals || []),
+    [layout.hiddenMeals]
+  );
+
+  const visibleMeals = useMemo(
+    () => MEAL_META.filter((m) => !hiddenMealSet.has(m.id)),
+    [hiddenMealSet]
+  );
+
+  const handleToggleMealVisibility = (mealId: MealType) => {
+    const current = layout.hiddenMeals || [];
+    const next = current.includes(mealId)
+      ? current.filter((id) => id !== mealId)
+      : [...current, mealId];
+    updateLayout({ ...layout, hiddenMeals: next });
+  };
+
   const handleMovePanelStep = (id: DiaryPanelId, direction: -1 | 1) => {
     const combined = [...layout.main, ...layout.side];
     const idx = combined.indexOf(id);
@@ -176,6 +214,7 @@ export function DiaryView({
     const swapped = [...combined];
     [swapped[idx], swapped[targetIdx]] = [swapped[targetIdx], swapped[idx]];
     updateLayout({
+      ...layout,
       main: swapped.slice(0, mainLen),
       side: swapped.slice(mainLen),
     });
@@ -184,11 +223,13 @@ export function DiaryView({
   const handleToggleColumn = (id: DiaryPanelId) => {
     if (layout.main.includes(id)) {
       updateLayout({
+        ...layout,
         main: layout.main.filter((p) => p !== id),
         side: [...layout.side, id],
       });
     } else if (layout.side.includes(id)) {
       updateLayout({
+        ...layout,
         main: [...layout.main, id],
         side: layout.side.filter((p) => p !== id),
       });
@@ -197,6 +238,7 @@ export function DiaryView({
 
   const handleHidePanel = (id: DiaryPanelId) => {
     updateLayout({
+      ...layout,
       main: layout.main.filter((p) => p !== id),
       side: layout.side.filter((p) => p !== id),
     });
@@ -214,6 +256,7 @@ export function DiaryView({
     updateLayout({
       main: [...DEFAULT_DIARY_LAYOUT.main],
       side: [...DEFAULT_DIARY_LAYOUT.side],
+      hiddenMeals: [],
     });
   };
 
@@ -235,7 +278,7 @@ export function DiaryView({
     } else {
       dest.push(draggingId);
     }
-    updateLayout({ main: nextMain, side: nextSide });
+    updateLayout({ ...layout, main: nextMain, side: nextSide });
     setDraggingId(null);
     setDragOverTarget(null);
   };
@@ -246,7 +289,7 @@ export function DiaryView({
     const nextSide = layout.side.filter((p) => p !== draggingId);
     if (targetCol === "main") nextMain.push(draggingId);
     else nextSide.push(draggingId);
-    updateLayout({ main: nextMain, side: nextSide });
+    updateLayout({ ...layout, main: nextMain, side: nextSide });
     setDraggingId(null);
     setDragOverTarget(null);
   };
@@ -296,14 +339,45 @@ export function DiaryView({
     [dayLogs]
   );
 
+  const effectiveEnergyFilter: "all" | MealType =
+    energyMealFilter !== "all" && hiddenMealSet.has(energyMealFilter)
+      ? "all"
+      : energyMealFilter;
+  const isMealFiltered = effectiveEnergyFilter !== "all";
+
+  const displayedTotals = useMemo<DailyTotals>(() => {
+    if (!isMealFiltered) return totals;
+    return dayLogs
+      .filter((e) => e.mealType === effectiveEnergyFilter)
+      .reduce(
+        (acc, e) => ({
+          calories: acc.calories + e.calories,
+          protein: acc.protein + e.protein,
+          fat: acc.fat + e.fat,
+          sugar: acc.sugar + e.sugar,
+          carbs: acc.carbs + e.carbs,
+        }),
+        { calories: 0, protein: 0, fat: 0, sugar: 0, carbs: 0 }
+      );
+  }, [dayLogs, effectiveEnergyFilter, isMealFiltered, totals]);
+
   const adjustedGoal = objectives.calories + burnedKcal;
   const remainingKcal = Math.round(adjustedGoal - totals.calories);
   const eatenPct = Math.min(100, Math.round((totals.calories / Math.max(1, adjustedGoal)) * 100));
+  const mealGoalPct = Math.min(
+    100,
+    Math.round((displayedTotals.calories / Math.max(1, adjustedGoal)) * 100)
+  );
+  const mealShareOfDayPct =
+    totals.calories > 0
+      ? Math.round((displayedTotals.calories / totals.calories) * 100)
+      : 0;
   const isOverCalories = remainingKcal < 0;
 
   const radius = 64;
   const circumference = 2 * Math.PI * radius;
-  const strokeDashoffset = circumference * (1 - eatenPct / 100);
+  const ringPct = isMealFiltered ? mealGoalPct : eatenPct;
+  const strokeDashoffset = circumference * (1 - ringPct / 100);
 
   const latestWeight = useMemo(() => {
     const sorted = [...weightEntries].sort((a, b) => b.timestamp - a.timestamp);
@@ -532,6 +606,37 @@ export function DiaryView({
               </button>
             ))}
           </div>
+
+          <div className="pt-3 border-t border-line flex flex-wrap items-center gap-2">
+            <span className="text-xs font-medium text-ink-subtle mr-1">
+              Repas affichés :
+            </span>
+            {MEAL_META.map((meal) => {
+              const Icon = meal.icon;
+              const isHidden = hiddenMealSet.has(meal.id);
+              return (
+                <button
+                  key={meal.id}
+                  type="button"
+                  onClick={() => handleToggleMealVisibility(meal.id)}
+                  aria-pressed={!isHidden}
+                  className={cn(
+                    "px-3 py-1.5 rounded-lg border text-xs font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer min-h-[34px]",
+                    isHidden
+                      ? "bg-surface-subtle/70 border-dashed border-line-strong text-ink-subtle line-through"
+                      : "bg-canvas border-line text-ink hover:border-line-strong"
+                  )}
+                >
+                  {isHidden ? (
+                    <EyeOff className="w-3.5 h-3.5 shrink-0" />
+                  ) : (
+                    <Icon className="w-3.5 h-3.5 shrink-0 text-ink-muted" />
+                  )}
+                  <span>{meal.label}</span>
+                </button>
+              );
+            })}
+          </div>
         </div>
       )}
 
@@ -542,7 +647,7 @@ export function DiaryView({
             case "energy":
               return (
           <section className="bg-surface border border-line rounded-2xl p-4 sm:p-6">
-            <div className="flex items-center justify-between gap-4 mb-6">
+            <div className="flex items-center justify-between gap-4 mb-4">
               <h2 className="text-base font-semibold text-ink">Énergie & Macros</h2>
               <button
                 onClick={onOpenObjectives}
@@ -550,6 +655,43 @@ export function DiaryView({
               >
                 Modifier les objectifs
               </button>
+            </div>
+
+            <div className="flex items-center gap-1 p-1 bg-surface-subtle rounded-xl mb-6 overflow-x-auto">
+              <button
+                type="button"
+                onClick={() => setEnergyMealFilter("all")}
+                aria-pressed={effectiveEnergyFilter === "all"}
+                className={cn(
+                  "px-3 py-1.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer flex-1",
+                  effectiveEnergyFilter === "all"
+                    ? "bg-surface text-ink shadow-xs"
+                    : "text-ink-muted hover:text-ink"
+                )}
+              >
+                Journée
+              </button>
+              {visibleMeals.map((m) => {
+                const active = effectiveEnergyFilter === m.id;
+                const shortLabel =
+                  m.id === "breakfast" ? "Petit-déj." : m.label;
+                return (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() => setEnergyMealFilter(m.id)}
+                    aria-pressed={active}
+                    className={cn(
+                      "px-3 py-1.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer flex-1",
+                      active
+                        ? "bg-surface text-ink shadow-xs"
+                        : "text-ink-muted hover:text-ink"
+                    )}
+                  >
+                    {shortLabel}
+                  </button>
+                );
+              })}
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-12 gap-6 items-center">
@@ -569,7 +711,7 @@ export function DiaryView({
                       cy="80"
                       r={radius}
                       fill="none"
-                      stroke={isOverCalories ? "#B8324A" : "#7B4B2A"}
+                      stroke={!isMealFiltered && isOverCalories ? "#B8324A" : "#7B4B2A"}
                       strokeWidth="12"
                       strokeLinecap="round"
                       strokeDasharray={circumference}
@@ -581,43 +723,72 @@ export function DiaryView({
                     <span
                       className={cn(
                         "font-mono tabular-nums text-3xl font-semibold tracking-tight",
-                        isOverCalories ? "text-sugar" : "text-ink"
+                        !isMealFiltered && isOverCalories ? "text-sugar" : "text-ink"
                       )}
                     >
-                      {Math.abs(remainingKcal)}
+                      {isMealFiltered
+                        ? Math.round(displayedTotals.calories)
+                        : Math.abs(remainingKcal)}
                     </span>
                     <span className="text-xs text-ink-muted mt-0.5">
-                      {isOverCalories ? "kcal en trop" : "kcal restantes"}
+                      {isMealFiltered
+                        ? "kcal consommées"
+                        : isOverCalories
+                        ? "kcal en trop"
+                        : "kcal restantes"}
                     </span>
                   </div>
                 </div>
 
-                <div className="grid grid-cols-3 gap-4 w-full max-w-[270px] mt-4 pt-4 border-t border-line text-center">
-                  <div>
-                    <p className="font-mono tabular-nums text-sm font-semibold text-ink">
-                      {Math.round(objectives.calories)}
-                    </p>
-                    <p className="text-[11px] text-ink-subtle">Objectif</p>
+                {isMealFiltered ? (
+                  <div className="grid grid-cols-3 gap-4 w-full max-w-[270px] mt-4 pt-4 border-t border-line text-center">
+                    <div>
+                      <p className="font-mono tabular-nums text-sm font-semibold text-ink">
+                        {mealShareOfDayPct} %
+                      </p>
+                      <p className="text-[11px] text-ink-subtle">Du total</p>
+                    </div>
+                    <div>
+                      <p className="font-mono tabular-nums text-sm font-semibold text-accent">
+                        {mealGoalPct} %
+                      </p>
+                      <p className="text-[11px] text-ink-subtle">De la cible</p>
+                    </div>
+                    <div>
+                      <p className="font-mono tabular-nums text-sm font-semibold text-ink">
+                        {Math.round(objectives.calories)}
+                      </p>
+                      <p className="text-[11px] text-ink-subtle">Objectif / j</p>
+                    </div>
                   </div>
-                  <div>
-                    <p className="font-mono tabular-nums text-sm font-semibold text-ink">
-                      {Math.round(totals.calories)}
-                    </p>
-                    <p className="text-[11px] text-ink-subtle">Consommé</p>
+                ) : (
+                  <div className="grid grid-cols-3 gap-4 w-full max-w-[270px] mt-4 pt-4 border-t border-line text-center">
+                    <div>
+                      <p className="font-mono tabular-nums text-sm font-semibold text-ink">
+                        {Math.round(objectives.calories)}
+                      </p>
+                      <p className="text-[11px] text-ink-subtle">Objectif</p>
+                    </div>
+                    <div>
+                      <p className="font-mono tabular-nums text-sm font-semibold text-ink">
+                        {Math.round(totals.calories)}
+                      </p>
+                      <p className="text-[11px] text-ink-subtle">Consommé</p>
+                    </div>
+                    <div>
+                      <p className="font-mono tabular-nums text-sm font-semibold text-accent">
+                        +{Math.round(burnedKcal)}
+                      </p>
+                      <p className="text-[11px] text-ink-subtle">Brûlé</p>
+                    </div>
                   </div>
-                  <div>
-                    <p className="font-mono tabular-nums text-sm font-semibold text-accent">
-                      +{Math.round(burnedKcal)}
-                    </p>
-                    <p className="text-[11px] text-ink-subtle">Brûlé</p>
-                  </div>
-                </div>
+                )}
               </div>
 
               <div className="md:col-span-7 space-y-4">
                 <MacroMeter
                   label="Protéines"
-                  current={totals.protein}
+                  current={displayedTotals.protein}
                   target={objectives.protein}
                   barColor="bg-protein"
                   textColor="text-protein"
@@ -625,7 +796,7 @@ export function DiaryView({
                 />
                 <MacroMeter
                   label="Lipides"
-                  current={totals.fat}
+                  current={displayedTotals.fat}
                   target={objectives.fat}
                   barColor="bg-fat"
                   textColor="text-fat"
@@ -633,7 +804,7 @@ export function DiaryView({
                 />
                 <MacroMeter
                   label="Sucres"
-                  current={totals.sugar}
+                  current={displayedTotals.sugar}
                   target={objectives.sugar}
                   barColor="bg-sugar"
                   textColor="text-sugar"
@@ -641,7 +812,7 @@ export function DiaryView({
                 />
                 <MacroMeter
                   label="Glucides"
-                  current={totals.carbs}
+                  current={displayedTotals.carbs}
                   target={objectives.carbs}
                   barColor="bg-carbs"
                   textColor="text-carbs"
@@ -651,93 +822,309 @@ export function DiaryView({
             </div>
           </section>
               );
-            case "meals":
-              return (
-          /* 4 Repas */
-          <section className="bg-surface border border-line rounded-2xl overflow-hidden divide-y divide-line">
-            {MEAL_META.map((meal) => {
-              const Icon = meal.icon;
-              const items = dayLogs.filter((e) => e.mealType === meal.id);
-              const mealKcal = Math.round(items.reduce((s, i) => s + i.calories, 0));
-              const mealProtein = Math.round(items.reduce((s, i) => s + i.protein, 0));
-              const mealFat = Math.round(items.reduce((s, i) => s + i.fat, 0));
-              const mealSugar = Math.round(items.reduce((s, i) => s + i.sugar, 0));
-
-              return (
-                <div key={meal.id} className="p-4 sm:p-5">
-                  <div className="flex items-center justify-between gap-4">
-                    <div className="flex items-center gap-3 min-w-0">
-                      <div className="w-9 h-9 rounded-xl bg-surface-subtle text-ink-muted flex items-center justify-center shrink-0">
-                        <Icon className="w-4.5 h-4.5" />
-                      </div>
-                      <div className="min-w-0">
-                        <h3 className="text-sm font-semibold text-ink">{meal.label}</h3>
-                        <p className="text-xs text-ink-subtle tabular-nums truncate">
-                          {items.length > 0
-                            ? `${mealKcal} kcal · ${mealProtein}g prot. · ${mealFat}g lip. · ${mealSugar}g suc.`
-                            : meal.hint}
-                        </p>
-                      </div>
-                    </div>
-
-                    <button
-                      onClick={() => onOpenAddFood(meal.id)}
-                      className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-accent bg-accent-soft hover:bg-accent hover:text-white rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer min-h-[38px]"
-                    >
-                      <Plus className="w-3.5 h-3.5" />
-                      Ajouter
-                    </button>
-                  </div>
-
-                  {items.length > 0 && (
-                    <div className="mt-4 pt-3 border-t border-line/70 space-y-1">
-                      {items.map((entry) => (
-                        <div
-                          key={entry.id}
-                          className="flex items-center justify-between gap-3 py-2 px-2 -mx-2 rounded-lg hover:bg-surface-subtle/70 transition-colors"
-                        >
-                          <button
-                            onClick={() => onEditLogEntry(entry)}
-                            className="text-left min-w-0 flex-1 cursor-pointer group"
-                          >
-                            <p className="text-sm font-medium text-ink group-hover:text-accent transition-colors truncate">
-                              {entry.foodName}
-                            </p>
-                            <p className="text-xs text-ink-subtle tabular-nums truncate">
-                              {entry.weightGrams} g · {Math.round(entry.protein * 10) / 10}g P ·{" "}
-                              {Math.round(entry.fat * 10) / 10}g L ·{" "}
-                              {Math.round(entry.sugar * 10) / 10}g S
-                            </p>
-                          </button>
-
-                          <div className="flex items-center gap-1 shrink-0">
-                            <span className="font-mono tabular-nums text-sm font-medium text-ink mr-1">
-                              {Math.round(entry.calories)}
-                            </span>
-                            <button
-                              onClick={() => onEditLogEntry(entry)}
-                              aria-label={`Modifier ${entry.foodName}`}
-                              className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg text-ink-subtle hover:text-accent hover:bg-surface-subtle transition-colors cursor-pointer"
-                            >
-                              <Pencil className="w-3.5 h-3.5" />
-                            </button>
-                            <button
-                              onClick={() => onDeleteLogEntry(entry.id)}
-                              aria-label={`Supprimer ${entry.foodName}`}
-                              className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg text-ink-subtle hover:text-sugar hover:bg-surface-subtle transition-colors cursor-pointer"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
+            case "meals": {
+              const hiddenMealsWithLogs = MEAL_META.filter(
+                (m) =>
+                  hiddenMealSet.has(m.id) &&
+                  dayLogs.some((e) => e.mealType === m.id)
               );
-            })}
+              return (
+          /* Repas du jour (filtrables pour le jeûne intermittent) */
+          <section className="bg-surface border border-line rounded-2xl overflow-hidden divide-y divide-line">
+            {visibleMeals.length === 0 ? (
+              <div className="p-6 text-center space-y-2">
+                <p className="text-sm font-medium text-ink">
+                  Tous les repas sont masqués.
+                </p>
+                <p className="text-xs text-ink-subtle">
+                  Réactivez un ou plusieurs repas depuis le mode Personnaliser.
+                </p>
+              </div>
+            ) : (
+              visibleMeals.map((meal) => {
+                const Icon = meal.icon;
+                const items = dayLogs.filter((e) => e.mealType === meal.id);
+                const mealKcal = Math.round(items.reduce((s, i) => s + i.calories, 0));
+                const mealProtein = Math.round(items.reduce((s, i) => s + i.protein, 0));
+                const mealFat = Math.round(items.reduce((s, i) => s + i.fat, 0));
+                const mealSugar = Math.round(items.reduce((s, i) => s + i.sugar, 0));
+
+                return (
+                  <div key={meal.id} className="p-4 sm:p-5">
+                    <div className="flex items-center justify-between gap-3">
+                      <div className="flex items-center gap-3 min-w-0">
+                        <div className="w-9 h-9 rounded-xl bg-surface-subtle text-ink-muted flex items-center justify-center shrink-0">
+                          <Icon className="w-4.5 h-4.5" />
+                        </div>
+                        <div className="min-w-0">
+                          <h3 className="text-sm font-semibold text-ink">{meal.label}</h3>
+                          <p className="text-xs text-ink-subtle tabular-nums truncate">
+                            {items.length > 0
+                              ? `${mealKcal} kcal · ${mealProtein}g prot. · ${mealFat}g lip. · ${mealSugar}g suc.`
+                              : meal.hint}
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {isCustomizing && (
+                          <button
+                            type="button"
+                            onClick={() => handleToggleMealVisibility(meal.id)}
+                            aria-label={`Masquer ${meal.label}`}
+                            title={`Masquer ${meal.label}`}
+                            className="inline-flex items-center gap-1 px-2.5 py-2 text-xs font-medium text-ink-subtle hover:text-sugar bg-canvas hover:bg-sugar/10 border border-line rounded-lg transition-colors whitespace-nowrap cursor-pointer min-h-[38px]"
+                          >
+                            <EyeOff className="w-3.5 h-3.5" />
+                            <span className="hidden sm:inline">Masquer</span>
+                          </button>
+                        )}
+                        <button
+                          onClick={() => onOpenAddFood(meal.id)}
+                          className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-accent bg-accent-soft hover:bg-accent hover:text-white rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer min-h-[38px]"
+                        >
+                          <Plus className="w-3.5 h-3.5" />
+                          Ajouter
+                        </button>
+                      </div>
+                    </div>
+
+                    {items.length > 0 && (() => {
+                      type DisplayItem =
+                        | { kind: "entry"; entry: LogEntry }
+                        | { kind: "recipe"; group: LoggedRecipeGroup };
+
+                      const displayItems: DisplayItem[] = [];
+                      const groupMap = new Map<string, LoggedRecipeGroup>();
+
+                      for (const entry of items) {
+                        if (entry.recipeGroupId) {
+                          const existing = groupMap.get(entry.recipeGroupId);
+                          if (existing) {
+                            existing.entries.push(entry);
+                          } else {
+                            const group: LoggedRecipeGroup = {
+                              recipeGroupId: entry.recipeGroupId,
+                              recipeId: entry.recipeId,
+                              recipeName: entry.recipeName || "Recette",
+                              mealType: entry.mealType,
+                              dateKey: entry.dateKey,
+                              entries: [entry],
+                            };
+                            groupMap.set(entry.recipeGroupId, group);
+                            displayItems.push({ kind: "recipe", group });
+                          }
+                        } else {
+                          displayItems.push({ kind: "entry", entry });
+                        }
+                      }
+
+                      return (
+                        <div className="mt-4 pt-3 border-t border-line/70 space-y-1.5">
+                          {displayItems.map((item) => {
+                            if (item.kind === "entry") {
+                              const entry = item.entry;
+                              return (
+                                <div
+                                  key={entry.id}
+                                  className="flex items-center justify-between gap-3 py-2 px-2 -mx-2 rounded-lg hover:bg-surface-subtle/70 transition-colors"
+                                >
+                                  <button
+                                    onClick={() => onEditLogEntry(entry)}
+                                    className="text-left min-w-0 flex-1 cursor-pointer group"
+                                  >
+                                    <p className="text-sm font-medium text-ink group-hover:text-accent transition-colors truncate">
+                                      {entry.foodName}
+                                    </p>
+                                    <p className="text-xs text-ink-subtle tabular-nums truncate">
+                                      {entry.weightGrams} g · {Math.round(entry.protein * 10) / 10}g P ·{" "}
+                                      {Math.round(entry.fat * 10) / 10}g L ·{" "}
+                                      {Math.round(entry.sugar * 10) / 10}g S
+                                    </p>
+                                  </button>
+
+                                  <div className="flex items-center gap-1 shrink-0">
+                                    <span className="font-mono tabular-nums text-sm font-medium text-ink mr-1">
+                                      {Math.round(entry.calories)}
+                                    </span>
+                                    <button
+                                      onClick={() => onEditLogEntry(entry)}
+                                      aria-label={`Modifier ${entry.foodName}`}
+                                      className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg text-ink-subtle hover:text-accent hover:bg-surface-subtle transition-colors cursor-pointer"
+                                    >
+                                      <Pencil className="w-3.5 h-3.5" />
+                                    </button>
+                                    <button
+                                      onClick={() => onDeleteLogEntry(entry.id)}
+                                      aria-label={`Supprimer ${entry.foodName}`}
+                                      className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg text-ink-subtle hover:text-sugar hover:bg-surface-subtle transition-colors cursor-pointer"
+                                    >
+                                      <Trash2 className="w-3.5 h-3.5" />
+                                    </button>
+                                  </div>
+                                </div>
+                              );
+                            }
+
+                            const { group } = item;
+                            const isExpanded = Boolean(
+                              expandedRecipeGroups[group.recipeGroupId]
+                            );
+                            const gKcal = Math.round(
+                              group.entries.reduce((s, e) => s + e.calories, 0)
+                            );
+                            const gProt =
+                              Math.round(
+                                group.entries.reduce((s, e) => s + e.protein, 0) * 10
+                              ) / 10;
+                            const gFat =
+                              Math.round(
+                                group.entries.reduce((s, e) => s + e.fat, 0) * 10
+                              ) / 10;
+                            const gSugar =
+                              Math.round(
+                                group.entries.reduce((s, e) => s + e.sugar, 0) * 10
+                              ) / 10;
+
+                            return (
+                              <div
+                                key={group.recipeGroupId}
+                                className="rounded-xl border border-line bg-canvas/70 overflow-hidden"
+                              >
+                                <div className="flex items-center justify-between gap-2 py-2.5 pl-3 pr-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      toggleRecipeGroup(group.recipeGroupId)
+                                    }
+                                    aria-expanded={isExpanded}
+                                    className="flex items-center gap-2.5 min-w-0 flex-1 text-left cursor-pointer group"
+                                  >
+                                    <span className="w-7 h-7 rounded-lg bg-accent-soft text-accent flex items-center justify-center shrink-0">
+                                      <ChefHat className="w-3.5 h-3.5" />
+                                    </span>
+                                    <div className="min-w-0 flex-1">
+                                      <div className="flex items-center gap-1.5 min-w-0">
+                                        <p className="text-sm font-medium text-ink group-hover:text-accent transition-colors truncate">
+                                          {group.recipeName}
+                                        </p>
+                                        {isExpanded ? (
+                                          <ChevronDown className="w-3.5 h-3.5 text-ink-subtle shrink-0" />
+                                        ) : (
+                                          <ChevronRight className="w-3.5 h-3.5 text-ink-subtle shrink-0" />
+                                        )}
+                                      </div>
+                                      <p className="text-xs text-ink-subtle tabular-nums truncate">
+                                        {group.entries.length} ingrédient
+                                        {group.entries.length > 1 ? "s" : ""} · {gProt}g P ·{" "}
+                                        {gFat}g L · {gSugar}g S
+                                      </p>
+                                    </div>
+                                  </button>
+
+                                  <div className="flex items-center gap-0.5 shrink-0">
+                                    <span className="font-mono tabular-nums text-sm font-medium text-ink mr-1">
+                                      {gKcal}
+                                    </span>
+                                    {onEditRecipeGroup && (
+                                      <button
+                                        type="button"
+                                        onClick={() => onEditRecipeGroup(group)}
+                                        aria-label={`Modifier la variante de ${group.recipeName}`}
+                                        title="Modifier cette variante"
+                                        className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg text-ink-subtle hover:text-accent hover:bg-surface-subtle transition-colors cursor-pointer"
+                                      >
+                                        <Pencil className="w-3.5 h-3.5" />
+                                      </button>
+                                    )}
+                                    {onDeleteRecipeGroup && (
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          onDeleteRecipeGroup(group.recipeGroupId)
+                                        }
+                                        aria-label={`Supprimer ${group.recipeName}`}
+                                        title="Supprimer la recette du repas"
+                                        className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg text-ink-subtle hover:text-sugar hover:bg-surface-subtle transition-colors cursor-pointer"
+                                      >
+                                        <Trash2 className="w-3.5 h-3.5" />
+                                      </button>
+                                    )}
+                                  </div>
+                                </div>
+
+                                {isExpanded && (
+                                  <div className="border-t border-line/70 bg-surface/60 px-3 py-1.5 divide-y divide-line/50">
+                                    {group.entries.map((entry) => (
+                                      <div
+                                        key={entry.id}
+                                        className="flex items-center justify-between gap-3 py-2 text-xs"
+                                      >
+                                        <div className="min-w-0">
+                                          <p className="text-ink font-medium truncate">
+                                            {entry.foodName}
+                                          </p>
+                                          <p className="text-[11px] text-ink-subtle tabular-nums truncate">
+                                            {Math.round(entry.weightGrams)} g ·{" "}
+                                            {Math.round(entry.protein * 10) / 10}g P ·{" "}
+                                            {Math.round(entry.fat * 10) / 10}g L ·{" "}
+                                            {Math.round(entry.sugar * 10) / 10}g S
+                                          </p>
+                                        </div>
+                                        <span className="font-mono tabular-nums text-xs text-ink-muted shrink-0">
+                                          {Math.round(entry.calories)}
+                                        </span>
+                                      </div>
+                                    ))}
+                                    {onEditRecipeGroup && (
+                                      <div className="pt-2 pb-1 flex justify-end">
+                                        <button
+                                          type="button"
+                                          onClick={() => onEditRecipeGroup(group)}
+                                          className="text-[11px] font-medium text-accent hover:underline inline-flex items-center gap-1 cursor-pointer"
+                                        >
+                                          <Pencil className="w-3 h-3" />
+                                          Modifier les ingrédients pour ce repas
+                                        </button>
+                                      </div>
+                                    )}
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      );
+                    })()}
+                  </div>
+                );
+              })
+            )}
+
+            {hiddenMealsWithLogs.length > 0 && (
+              <div className="px-4 py-3 bg-surface-subtle/50 flex flex-wrap items-center justify-between gap-2 text-xs text-ink-muted">
+                <span>
+                  Des aliments sont enregistrés dans{" "}
+                  {hiddenMealsWithLogs.map((m) => m.label).join(", ")} (masqué).
+                </span>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {hiddenMealsWithLogs.map((m) => (
+                    <button
+                      key={m.id}
+                      type="button"
+                      onClick={() => handleToggleMealVisibility(m.id)}
+                      className="px-2.5 py-1 rounded-lg bg-surface border border-line text-accent font-medium inline-flex items-center gap-1 hover:border-accent/50 transition-colors cursor-pointer"
+                    >
+                      <Eye className="w-3 h-3" />
+                      Afficher {m.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
           </section>
               );
+            }
             case "goal":
               return (
           /* Objectif 6 mois */

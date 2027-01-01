@@ -31,6 +31,19 @@ export interface LogEntry {
   protein: number;
   carbs: number;
   calories: number;
+  recipeGroupId?: string;
+  recipeId?: string;
+  recipeName?: string;
+  recipeServings?: number;
+}
+
+export interface LoggedRecipeGroup {
+  recipeGroupId: string;
+  recipeId?: string;
+  recipeName: string;
+  mealType: MealType;
+  dateKey: string;
+  entries: LogEntry[];
 }
 
 export interface WeightEntry {
@@ -164,6 +177,7 @@ export type DiaryPanelId =
 export interface DiaryLayout {
   main: DiaryPanelId[];
   side: DiaryPanelId[];
+  hiddenMeals?: MealType[];
 }
 
 export interface PlannedMeal {
@@ -194,4 +208,5 @@ export interface AppBackupData {
   activeDietId: string;
   favoriteRecipeIds: string[];
   diaryLayout: DiaryLayout;
+  customRecipes?: Recipe[];
 }

@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { Check, Globe, Plus, Search, X } from "lucide-react";
-import { FoodItem, LogEntry, MealType } from "../types";
+import { Check, ChefHat, Clock, Globe, Plus, Search, Trash2, X } from "lucide-react";
+import { DietMealItem, FoodItem, LogEntry, MealType, Recipe } from "../types";
+import { RECIPES, computeRecipeTotals } from "../data/recipes";
 import {
   lookupBarcodeOpenFoodFacts,
   searchOpenFoodFacts,
@@ -13,12 +14,31 @@ interface LogFoodModalProps {
   isOpen: boolean;
   initialMealType: MealType;
   initialFood: FoodItem | null;
+  initialRecipe?: Recipe | null;
+  initialSearchMode?: "local" | "recipes" | "api";
   editingEntry: LogEntry | null;
   foodItems: FoodItem[];
+  customRecipes?: Recipe[];
   onClose: () => void;
   onConfirmLog: (food: FoodItem, grams: number, mealType: MealType) => void;
+  onConfirmLogRecipe?: (
+    recipe: Recipe,
+    servings: number,
+    mealType: MealType,
+    variant?: { title: string; ingredients: DietMealItem[] }
+  ) => void;
   onUpdateLog: (entryId: string, grams: number, mealType: MealType) => void;
   onOpenNewFoodModal: () => void;
+  onOpenNewRecipeModal?: (mealType: MealType) => void;
+}
+
+interface DraftIngredient extends DietMealItem {
+  baseGrams: number;
+}
+
+function parseDecimal(raw: string): number {
+  const n = Number.parseFloat(raw.replace(",", "."));
+  return Number.isFinite(n) ? Math.max(0, n) : 0;
 }
 
 const MEAL_OPTIONS: { id: MealType; label: string }[] = [
@@ -39,23 +59,63 @@ export function LogFoodModal({
   isOpen,
   initialMealType,
   initialFood,
+  initialRecipe = null,
+  initialSearchMode = "local",
   editingEntry,
   foodItems,
+  customRecipes = [],
   onClose,
   onConfirmLog,
+  onConfirmLogRecipe,
   onUpdateLog,
   onOpenNewFoodModal,
+  onOpenNewRecipeModal,
 }: LogFoodModalProps) {
   const [mealType, setMealType] = useState<MealType>(initialMealType);
   const [selectedFood, setSelectedFood] = useState<FoodItem | null>(initialFood);
+  const [selectedRecipe, setSelectedRecipe] = useState<Recipe | null>(null);
+  const [recipeServings, setRecipeServings] = useState<number>(1);
+  const [recipeDraftName, setRecipeDraftName] = useState("");
+  const [recipeDraftIngredients, setRecipeDraftIngredients] = useState<DraftIngredient[]>([]);
+  const [recipeAddMode, setRecipeAddMode] = useState<"closed" | "library" | "manual">("closed");
+  const [ingFoodQuery, setIngFoodQuery] = useState("");
+  const [ingLibraryGrams, setIngLibraryGrams] = useState("100");
+  const [ingManualName, setIngManualName] = useState("");
+  const [ingManualGrams, setIngManualGrams] = useState("100");
+  const [ingManualKcal, setIngManualKcal] = useState("");
+  const [ingManualProtein, setIngManualProtein] = useState("");
+  const [ingManualFat, setIngManualFat] = useState("");
+  const [ingManualSugar, setIngManualSugar] = useState("");
+  const [ingManualCarbs, setIngManualCarbs] = useState("");
+  const [recipeError, setRecipeError] = useState<string | null>(null);
   const [grams, setGrams] = useState<number>(initialFood?.servingGrams || 100);
   const [query, setQuery] = useState("");
-  const [searchMode, setSearchMode] = useState<"local" | "api">("local");
+  const [searchMode, setSearchMode] = useState<"local" | "recipes" | "api">(initialSearchMode);
   const [apiResults, setApiResults] = useState<FoodItem[]>([]);
   const [apiLoading, setApiLoading] = useState(false);
   const [apiError, setApiError] = useState<string | null>(null);
   const [isScannerOpen, setIsScannerOpen] = useState(false);
   const [barcodeLookupStatus, setBarcodeLookupStatus] = useState<string | null>(null);
+
+  const selectRecipeForDraft = (recipe: Recipe) => {
+    setSelectedRecipe(recipe);
+    setRecipeServings(1);
+    setRecipeDraftName(recipe.title);
+    setRecipeDraftIngredients(
+      recipe.ingredients.map((ing) => ({ ...ing, baseGrams: ing.grams }))
+    );
+    setRecipeAddMode("closed");
+    setIngFoodQuery("");
+    setIngLibraryGrams("100");
+    setIngManualName("");
+    setIngManualGrams("100");
+    setIngManualKcal("");
+    setIngManualProtein("");
+    setIngManualFat("");
+    setIngManualSugar("");
+    setIngManualCarbs("");
+    setRecipeError(null);
+  };
 
   useEffect(() => {
     if (!isOpen) return;
@@ -74,18 +134,29 @@ export function LogFoodModal({
         carbsPer100g: Math.round(editingEntry.carbs * factor * 10) / 10,
         source: "local",
       });
+      setSelectedRecipe(null);
+    } else if (initialRecipe) {
+      setMealType(initialMealType);
+      setSelectedFood(null);
+      selectRecipeForDraft(initialRecipe);
     } else {
       setMealType(initialMealType);
       setSelectedFood(initialFood);
       setGrams(initialFood?.servingGrams || 100);
+      setSelectedRecipe(null);
+      setRecipeServings(1);
+      setRecipeDraftName("");
+      setRecipeDraftIngredients([]);
+      setRecipeAddMode("closed");
+      setRecipeError(null);
     }
     setQuery("");
-    setSearchMode("local");
+    setSearchMode(initialRecipe ? "recipes" : initialSearchMode);
     setApiResults([]);
     setApiError(null);
     setIsScannerOpen(false);
     setBarcodeLookupStatus(null);
-  }, [isOpen, initialMealType, initialFood, editingEntry]);
+  }, [isOpen, initialMealType, initialFood, initialRecipe, initialSearchMode, editingEntry]);
 
   useEffect(() => {
     const trimmed = query.trim();
@@ -121,6 +192,128 @@ export function LogFoodModal({
         (f.category?.toLowerCase().includes(q) ?? false)
     );
   }, [foodItems, query]);
+
+  const allRecipes = useMemo(
+    () => [...customRecipes, ...RECIPES],
+    [customRecipes]
+  );
+
+  const recipeMatches = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    const list = q
+      ? allRecipes.filter(
+          (r) =>
+            r.title.toLowerCase().includes(q) ||
+            r.summary.toLowerCase().includes(q) ||
+            r.ingredients.some((i) => i.name.toLowerCase().includes(q))
+        )
+      : allRecipes;
+    return list.slice(0, 30).map((recipe) => ({
+      recipe,
+      totals: computeRecipeTotals(recipe.ingredients),
+    }));
+  }, [allRecipes, query]);
+
+  const draftIngredientFoodMatches = useMemo(() => {
+    const q = ingFoodQuery.trim().toLowerCase();
+    const list = q
+      ? foodItems.filter(
+          (f) =>
+            f.name.toLowerCase().includes(q) ||
+            (f.brand?.toLowerCase().includes(q) ?? false)
+        )
+      : foodItems;
+    return list.slice(0, 8);
+  }, [foodItems, ingFoodQuery]);
+
+  const draftTotals = useMemo(
+    () => computeRecipeTotals(recipeDraftIngredients),
+    [recipeDraftIngredients]
+  );
+
+  const handleChangeRecipeServings = (preset: number) => {
+    setRecipeServings(preset);
+    setRecipeDraftIngredients((prev) =>
+      prev.map((item) => ({
+        ...item,
+        grams: Math.max(1, Math.round(item.baseGrams * preset)),
+      }))
+    );
+  };
+
+  const handleUpdateDraftGrams = (idx: number, raw: string) => {
+    const nextGrams = Math.max(0, Math.round(parseDecimal(raw)));
+    setRecipeDraftIngredients((prev) =>
+      prev.map((item, i) =>
+        i === idx
+          ? {
+              ...item,
+              grams: nextGrams,
+              baseGrams: recipeServings > 0 ? nextGrams / recipeServings : nextGrams,
+            }
+          : item
+      )
+    );
+  };
+
+  const handleRemoveDraftIngredient = (idx: number) => {
+    setRecipeDraftIngredients((prev) => prev.filter((_, i) => i !== idx));
+  };
+
+  const handleAddDraftLibraryFood = (food: FoodItem) => {
+    const addedGrams = Math.max(
+      1,
+      Math.round(parseDecimal(ingLibraryGrams) || food.servingGrams || 100)
+    );
+    setRecipeDraftIngredients((prev) => [
+      ...prev,
+      {
+        name: food.name,
+        grams: addedGrams,
+        baseGrams: recipeServings > 0 ? addedGrams / recipeServings : addedGrams,
+        caloriesPer100g: food.caloriesPer100g,
+        proteinPer100g: food.proteinPer100g,
+        fatPer100g: food.fatPer100g,
+        sugarPer100g: food.sugarPer100g,
+        carbsPer100g: food.carbsPer100g,
+      },
+    ]);
+    setIngFoodQuery("");
+    setIngLibraryGrams("100");
+    setRecipeAddMode("closed");
+    setRecipeError(null);
+  };
+
+  const handleAddDraftManualIngredient = () => {
+    const trimmed = ingManualName.trim();
+    if (!trimmed) {
+      setRecipeError("Indiquez le nom de l’ingrédient.");
+      return;
+    }
+    const addedGrams = Math.max(1, Math.round(parseDecimal(ingManualGrams) || 100));
+    setRecipeDraftIngredients((prev) => [
+      ...prev,
+      {
+        name: trimmed,
+        grams: addedGrams,
+        baseGrams: recipeServings > 0 ? addedGrams / recipeServings : addedGrams,
+        caloriesPer100g: parseDecimal(ingManualKcal),
+        proteinPer100g: parseDecimal(ingManualProtein),
+        fatPer100g: parseDecimal(ingManualFat),
+        sugarPer100g: parseDecimal(ingManualSugar),
+        carbsPer100g: parseDecimal(ingManualCarbs),
+      },
+    ]);
+    setIngManualName("");
+    setIngManualGrams("100");
+    setIngManualKcal("");
+    setIngManualProtein("");
+    setIngManualFat("");
+    setIngManualSugar("");
+    setIngManualCarbs("");
+    setRecipeAddMode("closed");
+    setRecipeError(null);
+  };
 
   const handleApiSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -188,16 +381,26 @@ export function LogFoodModal({
         className="w-full max-w-lg bg-surface rounded-t-3xl sm:rounded-2xl border border-line shadow-xl max-h-[90dvh] flex flex-col overflow-hidden"
       >
         <div className="flex items-center justify-between px-6 py-4 border-b border-line shrink-0">
-          <div>
-            <h2 className="text-base font-bold text-ink">
+          <div className="min-w-0">
+            <h2 className="text-base font-bold text-ink truncate">
               {editingEntry
                 ? "Modifier l'entrée"
+                : selectedRecipe
+                ? selectedRecipe.title
                 : selectedFood
                 ? selectedFood.name
-                : "Ajouter un aliment"}
+                : "Ajouter au repas"}
             </h2>
-            {selectedFood?.brand && (
+            {selectedFood?.brand && !selectedRecipe && (
               <p className="text-xs text-ink-subtle">{selectedFood.brand}</p>
+            )}
+            {selectedRecipe && (
+              <p className="text-xs text-ink-subtle">
+                {recipeDraftIngredients.length} ingrédient
+                {recipeDraftIngredients.length > 1 ? "s" : ""} ·{" "}
+                {selectedRecipe.prepMinutes} min
+                {selectedRecipe.id.startsWith("custom-") ? " · Personnelle" : ""}
+              </p>
             )}
           </div>
           <button
@@ -228,7 +431,365 @@ export function LogFoodModal({
           </div>
         </div>
 
-        {selectedFood ? (
+        {selectedRecipe ? (
+          <div className="flex flex-col flex-1 min-h-0">
+            <div className="p-5 sm:p-6 space-y-4 overflow-y-auto flex-1">
+              <button
+                type="button"
+                onClick={() => setSelectedRecipe(null)}
+                className="text-xs font-medium text-accent hover:underline cursor-pointer"
+              >
+                ← Choisir une autre recette
+              </button>
+
+              {recipeError && (
+                <div className="px-3.5 py-2.5 rounded-xl bg-sugar/10 border border-sugar/25 text-xs font-medium text-sugar">
+                  {recipeError}
+                </div>
+              )}
+
+              <label className="block">
+                <span className="text-xs font-medium text-ink">
+                  Nom affiché dans ce repas
+                </span>
+                <input
+                  type="text"
+                  value={recipeDraftName}
+                  onChange={(e) => {
+                    setRecipeDraftName(e.target.value);
+                    if (recipeError) setRecipeError(null);
+                  }}
+                  className="mt-1 w-full px-3.5 py-2 bg-canvas border border-line rounded-xl text-sm outline-none focus:border-accent"
+                />
+                <p className="text-[11px] text-ink-subtle mt-1">
+                  Toute modification ici ne s’applique qu’à ce repas (recette de base inchangée).
+                </p>
+              </label>
+
+              <div>
+                <label className="block text-xs font-medium text-ink-muted mb-1.5">
+                  Nombre de portions
+                </label>
+                <div className="flex flex-wrap gap-1.5">
+                  {[0.5, 1, 1.5, 2, 3].map((preset) => (
+                    <button
+                      key={preset}
+                      type="button"
+                      onClick={() => handleChangeRecipeServings(preset)}
+                      className={cn(
+                        "px-3 py-1.5 rounded-xl text-xs font-mono tabular-nums font-medium transition-colors cursor-pointer",
+                        recipeServings === preset
+                          ? "bg-ink text-white"
+                          : "bg-surface-subtle text-ink-muted hover:text-ink"
+                      )}
+                    >
+                      ×{preset}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="bg-surface-subtle rounded-xl p-3 grid grid-cols-5 gap-1.5 text-center border border-line/70">
+                <div>
+                  <p className="font-mono tabular-nums text-sm sm:text-base font-semibold text-ink">
+                    {Math.round(draftTotals.calories)}
+                  </p>
+                  <p className="text-[10px] sm:text-[11px] text-ink-subtle">kcal</p>
+                </div>
+                <div>
+                  <p className="font-mono tabular-nums text-sm sm:text-base font-semibold text-protein">
+                    {Math.round(draftTotals.protein * 10) / 10} g
+                  </p>
+                  <p className="text-[10px] sm:text-[11px] text-ink-subtle">Prot.</p>
+                </div>
+                <div>
+                  <p className="font-mono tabular-nums text-sm sm:text-base font-semibold text-fat">
+                    {Math.round(draftTotals.fat * 10) / 10} g
+                  </p>
+                  <p className="text-[10px] sm:text-[11px] text-ink-subtle">Lipides</p>
+                </div>
+                <div>
+                  <p className="font-mono tabular-nums text-sm sm:text-base font-semibold text-sugar">
+                    {Math.round(draftTotals.sugar * 10) / 10} g
+                  </p>
+                  <p className="text-[10px] sm:text-[11px] text-ink-subtle">Sucres</p>
+                </div>
+                <div>
+                  <p className="font-mono tabular-nums text-sm sm:text-base font-semibold text-carbs">
+                    {Math.round(draftTotals.carbs * 10) / 10} g
+                  </p>
+                  <p className="text-[10px] sm:text-[11px] text-ink-subtle">Gluc.</p>
+                </div>
+              </div>
+
+              <div className="space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-xs font-semibold text-ink">
+                    Ingrédients ({recipeDraftIngredients.length})
+                  </p>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setRecipeAddMode((m) => (m === "library" ? "closed" : "library"))
+                      }
+                      className={cn(
+                        "px-2.5 py-1 rounded-lg text-xs font-medium inline-flex items-center gap-1 transition-colors cursor-pointer",
+                        recipeAddMode === "library"
+                          ? "bg-ink text-white"
+                          : "bg-surface-subtle text-ink-muted hover:text-ink"
+                      )}
+                    >
+                      <Plus className="w-3 h-3" />
+                      Aliment
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setRecipeAddMode((m) => (m === "manual" ? "closed" : "manual"))
+                      }
+                      className={cn(
+                        "px-2.5 py-1 rounded-lg text-xs font-medium inline-flex items-center gap-1 transition-colors cursor-pointer",
+                        recipeAddMode === "manual"
+                          ? "bg-ink text-white"
+                          : "bg-surface-subtle text-ink-muted hover:text-ink"
+                      )}
+                    >
+                      <Plus className="w-3 h-3" />
+                      Manuel
+                    </button>
+                  </div>
+                </div>
+
+                {recipeAddMode === "library" && (
+                  <div className="bg-canvas border border-line rounded-xl p-3 space-y-2">
+                    <div className="flex gap-2">
+                      <div className="relative flex-1 min-w-0">
+                        <Search className="w-3.5 h-3.5 text-ink-subtle absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                        <input
+                          type="text"
+                          value={ingFoodQuery}
+                          onChange={(e) => setIngFoodQuery(e.target.value)}
+                          placeholder="Rechercher dans Mes aliments…"
+                          className="w-full pl-8 pr-3 py-1.5 bg-surface border border-line rounded-lg text-xs outline-none focus:border-accent"
+                        />
+                      </div>
+                      <div className="flex items-center gap-1 shrink-0">
+                        <input
+                          type="text"
+                          inputMode="decimal"
+                          value={ingLibraryGrams}
+                          onChange={(e) => setIngLibraryGrams(e.target.value)}
+                          aria-label="Grammes"
+                          className="w-14 px-2 py-1.5 bg-surface border border-line rounded-lg font-mono tabular-nums text-xs text-center outline-none focus:border-accent"
+                        />
+                        <span className="text-xs text-ink-subtle">g</span>
+                      </div>
+                    </div>
+                    <div className="max-h-36 overflow-y-auto divide-y divide-line rounded-lg border border-line bg-surface">
+                      {draftIngredientFoodMatches.length === 0 ? (
+                        <p className="px-3 py-3 text-xs text-ink-subtle text-center">
+                          Aucun aliment trouvé. Utilisez « + Manuel ».
+                        </p>
+                      ) : (
+                        draftIngredientFoodMatches.map((food) => (
+                          <button
+                            key={food.id}
+                            type="button"
+                            onClick={() => handleAddDraftLibraryFood(food)}
+                            className="w-full px-3 py-2 text-left hover:bg-accent-soft/40 flex items-center justify-between gap-2 transition-colors cursor-pointer"
+                          >
+                            <div className="min-w-0">
+                              <p className="text-xs font-medium text-ink truncate">
+                                {food.name}
+                              </p>
+                              <p className="text-[10px] font-mono tabular-nums text-ink-subtle">
+                                {Math.round(food.caloriesPer100g)} kcal ·{" "}
+                                {food.proteinPer100g.toFixed(1)} g P / 100 g
+                              </p>
+                            </div>
+                            <span className="text-[11px] font-medium text-accent shrink-0">
+                              Ajouter
+                            </span>
+                          </button>
+                        ))
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                {recipeAddMode === "manual" && (
+                  <div className="bg-canvas border border-line rounded-xl p-3 space-y-2">
+                    <div className="grid grid-cols-3 gap-2">
+                      <input
+                        type="text"
+                        value={ingManualName}
+                        onChange={(e) => setIngManualName(e.target.value)}
+                        placeholder="Nom (ex. : Huile d’olive)"
+                        className="col-span-2 px-3 py-1.5 bg-surface border border-line rounded-lg text-xs outline-none focus:border-accent"
+                      />
+                      <div className="flex items-center gap-1">
+                        <input
+                          type="text"
+                          inputMode="decimal"
+                          value={ingManualGrams}
+                          onChange={(e) => setIngManualGrams(e.target.value)}
+                          placeholder="100"
+                          className="w-full px-2 py-1.5 bg-surface border border-line rounded-lg font-mono tabular-nums text-xs text-center outline-none focus:border-accent"
+                        />
+                        <span className="text-[11px] text-ink-subtle">g</span>
+                      </div>
+                    </div>
+                    <div className="grid grid-cols-2 sm:grid-cols-5 gap-1.5">
+                      <label className="block">
+                        <span className="text-[10px] text-ink-muted">kcal/100g</span>
+                        <input
+                          type="text"
+                          inputMode="decimal"
+                          value={ingManualKcal}
+                          onChange={(e) => setIngManualKcal(e.target.value)}
+                          placeholder="0"
+                          className="mt-0.5 w-full px-2 py-1 bg-surface border border-line rounded-lg font-mono tabular-nums text-xs outline-none focus:border-accent"
+                        />
+                      </label>
+                      <label className="block">
+                        <span className="text-[10px] text-ink-muted">Prot./100g</span>
+                        <input
+                          type="text"
+                          inputMode="decimal"
+                          value={ingManualProtein}
+                          onChange={(e) => setIngManualProtein(e.target.value)}
+                          placeholder="0"
+                          className="mt-0.5 w-full px-2 py-1 bg-surface border border-line rounded-lg font-mono tabular-nums text-xs outline-none focus:border-accent"
+                        />
+                      </label>
+                      <label className="block">
+                        <span className="text-[10px] text-ink-muted">Lip./100g</span>
+                        <input
+                          type="text"
+                          inputMode="decimal"
+                          value={ingManualFat}
+                          onChange={(e) => setIngManualFat(e.target.value)}
+                          placeholder="0"
+                          className="mt-0.5 w-full px-2 py-1 bg-surface border border-line rounded-lg font-mono tabular-nums text-xs outline-none focus:border-accent"
+                        />
+                      </label>
+                      <label className="block">
+                        <span className="text-[10px] text-ink-muted">Suc./100g</span>
+                        <input
+                          type="text"
+                          inputMode="decimal"
+                          value={ingManualSugar}
+                          onChange={(e) => setIngManualSugar(e.target.value)}
+                          placeholder="0"
+                          className="mt-0.5 w-full px-2 py-1 bg-surface border border-line rounded-lg font-mono tabular-nums text-xs outline-none focus:border-accent"
+                        />
+                      </label>
+                      <label className="block">
+                        <span className="text-[10px] text-ink-muted">Gluc./100g</span>
+                        <input
+                          type="text"
+                          inputMode="decimal"
+                          value={ingManualCarbs}
+                          onChange={(e) => setIngManualCarbs(e.target.value)}
+                          placeholder="0"
+                          className="mt-0.5 w-full px-2 py-1 bg-surface border border-line rounded-lg font-mono tabular-nums text-xs outline-none focus:border-accent"
+                        />
+                      </label>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleAddDraftManualIngredient}
+                      className="px-3 py-1.5 rounded-lg bg-accent-soft hover:bg-accent text-accent hover:text-white text-xs font-medium inline-flex items-center gap-1 transition-colors cursor-pointer"
+                    >
+                      <Plus className="w-3 h-3" />
+                      Ajouter l’ingrédient
+                    </button>
+                  </div>
+                )}
+
+                <ul className="divide-y divide-line border border-line rounded-xl overflow-hidden bg-canvas">
+                  {recipeDraftIngredients.length === 0 ? (
+                    <li className="px-3.5 py-5 text-center text-xs text-ink-subtle">
+                      Aucun ingrédient. Ajoutez-en un ci-dessus.
+                    </li>
+                  ) : (
+                    recipeDraftIngredients.map((ing, idx) => {
+                      const f = ing.grams / 100;
+                      return (
+                        <li
+                          key={`${ing.name}-${idx}`}
+                          className="px-3 py-2 flex items-center gap-2.5"
+                        >
+                          <div className="flex-1 min-w-0">
+                            <p className="text-xs font-medium text-ink truncate">
+                              {ing.name}
+                            </p>
+                            <p className="text-[10px] font-mono tabular-nums text-ink-subtle">
+                              {Math.round(ing.caloriesPer100g * f)} kcal ·{" "}
+                              {(ing.proteinPer100g * f).toFixed(1)} g P
+                            </p>
+                          </div>
+                          <div className="flex items-center gap-1 shrink-0">
+                            <input
+                              type="text"
+                              inputMode="decimal"
+                              value={String(ing.grams)}
+                              onChange={(e) =>
+                                handleUpdateDraftGrams(idx, e.target.value)
+                              }
+                              aria-label={`Grammes de ${ing.name}`}
+                              className="w-14 px-2 py-1 bg-surface border border-line rounded-lg font-mono tabular-nums text-xs text-right outline-none focus:border-accent"
+                            />
+                            <span className="text-[11px] text-ink-subtle">g</span>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveDraftIngredient(idx)}
+                            aria-label={`Retirer ${ing.name}`}
+                            className="p-1.5 text-ink-subtle hover:text-sugar rounded-lg transition-colors cursor-pointer shrink-0"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </li>
+                      );
+                    })
+                  )}
+                </ul>
+              </div>
+            </div>
+
+            <div className="p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] sm:px-6 border-t border-line bg-surface shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  const cleanName = recipeDraftName.trim();
+                  if (!cleanName) {
+                    setRecipeError("Donnez un nom à cette recette.");
+                    return;
+                  }
+                  const valid = recipeDraftIngredients.filter(
+                    (i) => i.name.trim().length > 0 && i.grams > 0
+                  );
+                  if (valid.length === 0) {
+                    setRecipeError("Ajoutez au moins un ingrédient avec un poids supérieur à 0 g.");
+                    return;
+                  }
+                  if (onConfirmLogRecipe) {
+                    onConfirmLogRecipe(selectedRecipe, recipeServings, mealType, {
+                      title: cleanName,
+                      ingredients: valid.map(({ baseGrams: _b, ...item }) => item),
+                    });
+                  }
+                }}
+                className="w-full py-3 bg-accent hover:bg-accent-hover text-white rounded-xl text-sm font-medium inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
+              >
+                <Check className="w-4 h-4" />
+                Ajouter la recette {MEAL_FULL_LABEL[mealType]}
+              </button>
+            </div>
+          </div>
+        ) : selectedFood ? (
           <div className="p-6 pb-[calc(1.5rem+env(safe-area-inset-bottom))] sm:pb-6 space-y-5 overflow-y-auto">
             {!editingEntry && (
               <button
@@ -331,40 +892,71 @@ export function LogFoodModal({
         ) : (
           <div className="flex flex-col flex-1 min-h-0">
             <div className="px-6 py-3 space-y-3 shrink-0">
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
                 <button
+                  type="button"
                   onClick={() => setSearchMode("local")}
                   className={cn(
-                    "px-3 py-1.5 rounded-lg text-xs font-medium cursor-pointer transition-colors",
+                    "px-3 py-1.5 rounded-lg text-xs font-medium cursor-pointer transition-colors whitespace-nowrap shrink-0",
                     searchMode === "local"
                       ? "bg-ink text-white"
                       : "bg-surface-subtle text-ink-muted hover:text-ink"
                   )}
                 >
-                  Mes aliments ({foodItems.length})
+                  Aliments ({foodItems.length})
                 </button>
                 <button
+                  type="button"
+                  onClick={() => setSearchMode("recipes")}
+                  className={cn(
+                    "px-3 py-1.5 rounded-lg text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap shrink-0",
+                    searchMode === "recipes"
+                      ? "bg-ink text-white"
+                      : "bg-surface-subtle text-ink-muted hover:text-ink"
+                  )}
+                >
+                  <ChefHat className="w-3.5 h-3.5" />
+                  Recettes ({allRecipes.length})
+                </button>
+                <button
+                  type="button"
                   onClick={() => setSearchMode("api")}
                   className={cn(
-                    "px-3 py-1.5 rounded-lg text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer transition-colors",
+                    "px-3 py-1.5 rounded-lg text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap shrink-0",
                     searchMode === "api"
                       ? "bg-ink text-white"
                       : "bg-surface-subtle text-ink-muted hover:text-ink"
                   )}
                 >
                   <Globe className="w-3.5 h-3.5" />
-                  API en direct
+                  API
                 </button>
-                <button
-                  onClick={() => {
-                    onClose();
-                    onOpenNewFoodModal();
-                  }}
-                  className="ml-auto text-xs font-medium text-accent hover:underline inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                  Créer
-                </button>
+                {searchMode === "local" && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClose();
+                      onOpenNewFoodModal();
+                    }}
+                    className="ml-auto text-xs font-medium text-accent hover:underline inline-flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    Créer
+                  </button>
+                )}
+                {searchMode === "recipes" && onOpenNewRecipeModal && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClose();
+                      onOpenNewRecipeModal(mealType);
+                    }}
+                    className="ml-auto text-xs font-medium text-accent hover:underline inline-flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    Créer
+                  </button>
+                )}
               </div>
 
               <div className="flex items-center gap-2">
@@ -381,68 +973,132 @@ export function LogFoodModal({
                     placeholder={
                       searchMode === "api"
                         ? "Rechercher sur Open Food Facts..."
+                        : searchMode === "recipes"
+                        ? "Rechercher une recette ou ingrédient..."
                         : "Rechercher dans mes aliments..."
                     }
                     className="w-full pl-10 pr-4 py-2.5 bg-surface-subtle rounded-xl text-sm outline-none focus:ring-2 focus:ring-accent"
                   />
                 </form>
 
-                <ScanBarcodeButton
-                  onClick={() => setIsScannerOpen(true)}
-                  label="Scanner"
-                  tooltipPosition="bottom"
-                  compact
-                />
+                {searchMode !== "recipes" && (
+                  <ScanBarcodeButton
+                    onClick={() => setIsScannerOpen(true)}
+                    label="Scanner"
+                    tooltipPosition="bottom"
+                    compact
+                  />
+                )}
               </div>
             </div>
 
             <div className="flex-1 overflow-y-auto px-3 pb-[calc(1.25rem+env(safe-area-inset-bottom))] sm:pb-4 divide-y divide-line">
-              {searchMode === "api" && apiLoading && (
-                <p className="py-10 text-center text-sm text-ink-muted">
-                  {barcodeLookupStatus || "Recherche sur Open Food Facts..."}
-                </p>
-              )}
-              {searchMode === "api" && apiError && (
-                <p className="py-8 text-center text-sm text-sugar px-4">{apiError}</p>
-              )}
-              {searchMode === "api" && !apiLoading && !apiError && apiResults.length === 0 && (
-                <p className="py-10 text-center text-xs text-ink-muted px-6">
-                  Saisissez au moins 3 lettres pour rechercher parmi des millions de produits sur Open Food Facts.
-                </p>
-              )}
-
-              {(searchMode === "local" ? localMatches : apiResults).map((item) => (
-                <button
-                  key={item.id}
-                  onClick={() => {
-                    setSelectedFood(item);
-                    setGrams(item.servingGrams || 100);
-                  }}
-                  className="w-full text-left px-3 py-3 hover:bg-surface-subtle rounded-xl transition-colors flex items-center justify-between gap-3 cursor-pointer"
-                >
-                  <div className="min-w-0">
-                    <p className="text-sm font-medium text-ink truncate">{item.name}</p>
-                    <p className="text-xs text-ink-subtle tabular-nums truncate">
-                      {item.brand ? `${item.brand} · ` : ""}
-                      {item.proteinPer100g} g P · {item.fatPer100g} g L · {item.sugarPer100g} g S
+              {searchMode === "recipes" ? (
+                <>
+                  {recipeMatches.map(({ recipe, totals }) => (
+                    <button
+                      key={recipe.id}
+                      type="button"
+                      onClick={() => selectRecipeForDraft(recipe)}
+                      className="w-full text-left px-3 py-3 hover:bg-surface-subtle rounded-xl transition-colors flex items-center justify-between gap-3 cursor-pointer"
+                    >
+                      <div className="min-w-0">
+                        <p className="text-sm font-medium text-ink truncate">
+                          {recipe.title}
+                        </p>
+                        <p className="text-xs text-ink-subtle tabular-nums truncate flex items-center gap-1.5 mt-0.5">
+                          <span className="inline-flex items-center gap-0.5">
+                            <Clock className="w-3 h-3" />
+                            {recipe.prepMinutes} min
+                          </span>
+                          <span aria-hidden="true">·</span>
+                          <span>{Math.round(totals.protein)} g P</span>
+                          {recipe.id.startsWith("custom-") && (
+                            <>
+                              <span aria-hidden="true">·</span>
+                              <span className="text-accent font-medium">
+                                Personnelle
+                              </span>
+                            </>
+                          )}
+                        </p>
+                      </div>
+                      <span className="font-mono tabular-nums text-xs text-ink-muted shrink-0">
+                        {Math.round(totals.calories)} kcal
+                      </span>
+                    </button>
+                  ))}
+                  {recipeMatches.length === 0 && (
+                    <div className="py-10 text-center space-y-2">
+                      <p className="text-sm text-ink-muted">
+                        Aucune recette ne correspond à « {query} ».
+                      </p>
+                      {onOpenNewRecipeModal && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onClose();
+                            onOpenNewRecipeModal(mealType);
+                          }}
+                          className="text-xs font-medium text-accent hover:underline inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          <Plus className="w-3.5 h-3.5" />
+                          Créer une nouvelle recette
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </>
+              ) : (
+                <>
+                  {searchMode === "api" && apiLoading && (
+                    <p className="py-10 text-center text-sm text-ink-muted">
+                      {barcodeLookupStatus || "Recherche sur Open Food Facts..."}
                     </p>
-                  </div>
-                  <span className="font-mono tabular-nums text-xs text-ink-muted shrink-0">
-                    {item.caloriesPer100g} kcal/100 g
-                  </span>
-                </button>
-              ))}
+                  )}
+                  {searchMode === "api" && apiError && (
+                    <p className="py-8 text-center text-sm text-sugar px-4">{apiError}</p>
+                  )}
+                  {searchMode === "api" && !apiLoading && !apiError && apiResults.length === 0 && (
+                    <p className="py-10 text-center text-xs text-ink-muted px-6">
+                      Saisissez au moins 3 lettres pour rechercher parmi des millions de produits sur Open Food Facts.
+                    </p>
+                  )}
 
-              {searchMode === "local" && localMatches.length === 0 && (
-                <div className="py-10 text-center space-y-2">
-                  <p className="text-sm text-ink-muted">Aucun résultat dans Mes aliments.</p>
-                  <button
-                    onClick={() => setSearchMode("api")}
-                    className="text-xs font-medium text-accent hover:underline cursor-pointer"
-                  >
-                    Rechercher « {query} » sur l'API Open Food Facts →
-                  </button>
-                </div>
+                  {(searchMode === "local" ? localMatches : apiResults).map((item) => (
+                    <button
+                      key={item.id}
+                      onClick={() => {
+                        setSelectedFood(item);
+                        setGrams(item.servingGrams || 100);
+                      }}
+                      className="w-full text-left px-3 py-3 hover:bg-surface-subtle rounded-xl transition-colors flex items-center justify-between gap-3 cursor-pointer"
+                    >
+                      <div className="min-w-0">
+                        <p className="text-sm font-medium text-ink truncate">{item.name}</p>
+                        <p className="text-xs text-ink-subtle tabular-nums truncate">
+                          {item.brand ? `${item.brand} · ` : ""}
+                          {item.proteinPer100g} g P · {item.fatPer100g} g L · {item.sugarPer100g} g S
+                        </p>
+                      </div>
+                      <span className="font-mono tabular-nums text-xs text-ink-muted shrink-0">
+                        {item.caloriesPer100g} kcal/100 g
+                      </span>
+                    </button>
+                  ))}
+
+                  {searchMode === "local" && localMatches.length === 0 && (
+                    <div className="py-10 text-center space-y-2">
+                      <p className="text-sm text-ink-muted">Aucun résultat dans Mes aliments.</p>
+                      <button
+                        onClick={() => setSearchMode("api")}
+                        className="text-xs font-medium text-accent hover:underline cursor-pointer"
+                      >
+                        Rechercher « {query} » sur l'API Open Food Facts →
+                      </button>
+                    </div>
+                  )}
+                </>
               )}
             </div>
           </div>

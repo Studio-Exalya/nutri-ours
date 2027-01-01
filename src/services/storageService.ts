@@ -9,6 +9,7 @@ import {
   LogEntry,
   MealType,
   PlannedMeal,
+  Recipe,
   ShoppingItem,
   UserObjectives,
   WeightEntry,
@@ -31,6 +32,7 @@ const STORAGE_KEYS = {
   GOOGLE_SHEET_CONFIG: "weightwise_google_sheet_config",
   DIARY_LAYOUT: "weightwise_diary_layout",
   MEAL_PLAN: "weightwise_meal_plan",
+  CUSTOM_RECIPES: "weightwise_custom_recipes",
 };
 
 export const ALL_DIARY_PANELS: DiaryPanelId[] = [
@@ -45,6 +47,7 @@ export const ALL_DIARY_PANELS: DiaryPanelId[] = [
 export const DEFAULT_DIARY_LAYOUT: DiaryLayout = {
   main: ["energy", "meals"],
   side: ["goal", "fasting", "water", "activity"],
+  hiddenMeals: [],
 };
 
 export function toDateKey(date: Date | number): string {
@@ -349,6 +352,7 @@ export const storageService = {
       return {
         main: [...DEFAULT_DIARY_LAYOUT.main],
         side: [...DEFAULT_DIARY_LAYOUT.side],
+        hiddenMeals: [],
       };
     }
     const valid = new Set<string>(ALL_DIARY_PANELS);
@@ -364,9 +368,21 @@ export const storageService = {
       }
       return out;
     };
+    const validMeals = new Set<string>(["breakfast", "lunch", "dinner", "snacks"]);
+    const seenMeals = new Set<MealType>();
+    const hiddenMeals: MealType[] = [];
+    if (Array.isArray(raw.hiddenMeals)) {
+      for (const m of raw.hiddenMeals) {
+        if (typeof m === "string" && validMeals.has(m) && !seenMeals.has(m as MealType)) {
+          seenMeals.add(m as MealType);
+          hiddenMeals.push(m as MealType);
+        }
+      }
+    }
     return {
       main: sanitize(raw.main),
       side: sanitize(raw.side),
+      hiddenMeals,
     };
   },
 
@@ -384,5 +400,17 @@ export const storageService = {
 
   saveMealPlan: (meals: PlannedMeal[]) => {
     localStorage.setItem(STORAGE_KEYS.MEAL_PLAN, JSON.stringify(meals));
+  },
+
+  getCustomRecipes: (): Recipe[] => {
+    const raw = safeParse<Recipe[]>(
+      localStorage.getItem(STORAGE_KEYS.CUSTOM_RECIPES),
+      []
+    );
+    return Array.isArray(raw) ? raw : [];
+  },
+
+  saveCustomRecipes: (recipes: Recipe[]) => {
+    localStorage.setItem(STORAGE_KEYS.CUSTOM_RECIPES, JSON.stringify(recipes));
   },
 };

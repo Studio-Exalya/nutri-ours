@@ -5,10 +5,12 @@ import {
   Check,
   Clock,
   Heart,
+  Pencil,
   Plus,
   Search,
   ShoppingCart,
   Timer,
+  Trash2,
   X,
 } from "lucide-react";
 import {
@@ -17,19 +19,24 @@ import {
   computePlanDayTotals,
 } from "../data/dietPlans";
 import { RECIPES, computeRecipeTotals } from "../data/recipes";
-import { DietPlan, MealType, Recipe, RecipeCategory } from "../types";
+import { DietPlan, FoodItem, MealType, Recipe, RecipeCategory } from "../types";
+import { CreateRecipeModal } from "./CreateRecipeModal";
 import { cn } from "../lib/utils";
 import bearHeroSrc from "../assets/images/nutri_ours_hero_1798556913541.jpg";
 
 interface DietPlansViewProps {
   activeDietId: string;
   favoriteRecipeIds: string[];
+  customRecipes: Recipe[];
+  foodItems: FoodItem[];
   onApplyPlan: (plan: DietPlan) => void;
   onLogPlanMeal: (plan: DietPlan, mealType: MealType) => void;
   onLogFullPlanDay: (plan: DietPlan) => void;
   onLogRecipe: (recipe: Recipe, mealType: MealType) => void;
   onAddRecipeToShoppingList: (recipe: Recipe, servings: number) => void;
   onToggleFavoriteRecipe: (recipeId: string) => void;
+  onSaveCustomRecipe: (recipe: Recipe) => void;
+  onDeleteCustomRecipe: (id: string) => void;
 }
 
 const MEAL_LABELS: Record<MealType, string> = {
@@ -45,18 +52,26 @@ const CATEGORY_LABELS: Record<RecipeCategory, string> = {
   collation: "Collation",
 };
 
-type CategoryFilter = "all" | "favorites" | RecipeCategory;
+type CategoryFilter = "all" | "custom" | "favorites" | RecipeCategory;
 type SortKey = "protein" | "calories" | "time";
+
+function isCustomRecipe(recipe: Recipe): boolean {
+  return recipe.id.startsWith("custom-");
+}
 
 export function DietPlansView({
   activeDietId,
   favoriteRecipeIds,
+  customRecipes,
+  foodItems,
   onApplyPlan,
   onLogPlanMeal,
   onLogFullPlanDay,
   onLogRecipe,
   onAddRecipeToShoppingList,
   onToggleFavoriteRecipe,
+  onSaveCustomRecipe,
+  onDeleteCustomRecipe,
 }: DietPlansViewProps) {
   const [selectedPlanId, setSelectedPlanId] = useState<string>(activeDietId);
   const [showSampleDay, setShowSampleDay] = useState(false);
@@ -68,6 +83,9 @@ export function DietPlansView({
   const [sortKey, setSortKey] = useState<SortKey>("protein");
   const [openRecipe, setOpenRecipe] = useState<Recipe | null>(null);
   const [recipeTargetMeal, setRecipeTargetMeal] = useState<MealType>("lunch");
+  const [isCreatorOpen, setIsCreatorOpen] = useState(false);
+  const [editingRecipe, setEditingRecipe] = useState<Recipe | null>(null);
+  const [confirmDeleteRecipe, setConfirmDeleteRecipe] = useState<Recipe | null>(null);
 
   const selectedPlan =
     DIET_PLANS.find((p) => p.id === selectedPlanId) || DIET_PLANS[0];
@@ -75,13 +93,18 @@ export function DietPlansView({
   const isActive = selectedPlan.id === activeDietId;
   const favSet = useMemo(() => new Set(favoriteRecipeIds), [favoriteRecipeIds]);
 
+  const allRecipes = useMemo(
+    () => [...customRecipes, ...RECIPES],
+    [customRecipes]
+  );
+
   const enrichedRecipes = useMemo(
     () =>
-      RECIPES.map((r) => ({
+      allRecipes.map((r) => ({
         recipe: r,
         totals: computeRecipeTotals(r.ingredients),
       })),
-    []
+    [allRecipes]
   );
 
   const filteredRecipes = useMemo(() => {
@@ -89,9 +112,11 @@ export function DietPlansView({
     return enrichedRecipes
       .filter(({ recipe }) => {
         if (categoryFilter === "favorites" && !favSet.has(recipe.id)) return false;
+        if (categoryFilter === "custom" && !isCustomRecipe(recipe)) return false;
         if (
           categoryFilter !== "all" &&
           categoryFilter !== "favorites" &&
+          categoryFilter !== "custom" &&
           recipe.category !== categoryFilter
         ) {
           return false;
@@ -114,6 +139,25 @@ export function DietPlansView({
   const openRecipeDetail = (recipe: Recipe) => {
     setOpenRecipe(recipe);
     setRecipeTargetMeal(recipe.defaultMeal);
+  };
+
+  const handleOpenCreateRecipe = () => {
+    setEditingRecipe(null);
+    setIsCreatorOpen(true);
+  };
+
+  const handleOpenEditRecipe = (recipe: Recipe) => {
+    setEditingRecipe(recipe);
+    setIsCreatorOpen(true);
+  };
+
+  const handleSaveRecipe = (recipe: Recipe) => {
+    onSaveCustomRecipe(recipe);
+    setIsCreatorOpen(false);
+    setEditingRecipe(null);
+    if (openRecipe && openRecipe.id === recipe.id) {
+      setOpenRecipe(recipe);
+    }
   };
 
   return (
@@ -142,7 +186,7 @@ export function DietPlansView({
             <p className="text-sm text-ink-muted mt-2 leading-relaxed">
               Choisissez votre fenêtre de jeûne (16:8 recommandé), appliquez vos
               cibles quotidiennes en un clic et piochez dans les{" "}
-              {RECIPES.length} recettes hyperprotéinées ci-dessous pour varier vos
+              {allRecipes.length} recettes hyperprotéinées ci-dessous pour varier vos
               repas tout en gardant vos macros.
             </p>
           </div>
@@ -352,21 +396,32 @@ export function DietPlansView({
               Recettes hyperprotéinées & jeûne intermittent
             </h2>
             <p className="text-xs text-ink-subtle tabular-nums mt-1">
-              {filteredRecipes.length} recettes affichées sur {RECIPES.length} ·
+              {filteredRecipes.length} recettes affichées sur {allRecipes.length} ·
               Macros calculées au gramme près
             </p>
           </div>
 
-          <select
-            value={sortKey}
-            onChange={(e) => setSortKey(e.target.value as SortKey)}
-            aria-label="Trier les recettes"
-            className="px-3 py-2 bg-surface border border-line rounded-xl text-xs font-medium text-ink outline-none focus:border-accent self-start sm:self-auto cursor-pointer"
-          >
-            <option value="protein">Trier : plus protéinées</option>
-            <option value="calories">Trier : moins caloriques</option>
-            <option value="time">Trier : plus rapides</option>
-          </select>
+          <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+            <select
+              value={sortKey}
+              onChange={(e) => setSortKey(e.target.value as SortKey)}
+              aria-label="Trier les recettes"
+              className="px-3 py-2 bg-surface border border-line rounded-xl text-xs font-medium text-ink outline-none focus:border-accent cursor-pointer"
+            >
+              <option value="protein">Trier : plus protéinées</option>
+              <option value="calories">Trier : moins caloriques</option>
+              <option value="time">Trier : plus rapides</option>
+            </select>
+
+            <button
+              type="button"
+              onClick={handleOpenCreateRecipe}
+              className="px-3.5 py-2 rounded-xl bg-accent hover:bg-accent-hover text-white text-xs font-medium inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              Créer une recette
+            </button>
+          </div>
         </div>
 
         {/* Filtres + Recherche */}
@@ -386,6 +441,7 @@ export function DietPlansView({
             {(
               [
                 { id: "all", label: "Toutes" },
+                { id: "custom", label: `Mes recettes (${customRecipes.length})` },
                 { id: "rupture", label: "Rupture (12h)" },
                 { id: "plat", label: "Plats" },
                 { id: "collation", label: "Collations" },
@@ -466,6 +522,9 @@ export function DietPlansView({
                       <div className="flex items-center justify-between gap-2">
                         <p className="text-xs text-ink-subtle tabular-nums">
                           {CATEGORY_LABELS[recipe.category]} · {recipe.prepMinutes} min
+                          {isCustomRecipe(recipe) && (
+                            <span className="text-accent font-medium"> · Personnelle</span>
+                          )}
                         </p>
                         <button
                           onClick={() => onToggleFavoriteRecipe(recipe.id)}
@@ -557,18 +616,46 @@ export function DietPlansView({
               <div>
                 <p className="text-xs text-ink-subtle tabular-nums">
                   {CATEGORY_LABELS[openRecipe.category]} · {openRecipe.prepMinutes} min
+                  {isCustomRecipe(openRecipe) && (
+                    <span className="text-accent font-medium"> · Personnelle</span>
+                  )}
                 </p>
                 <h2 className="text-lg font-bold text-ink mt-0.5 leading-snug">
                   {openRecipe.title}
                 </h2>
               </div>
-              <button
-                onClick={() => setOpenRecipe(null)}
-                aria-label="Fermer"
-                className="p-2 text-ink-muted hover:text-ink hover:bg-surface-subtle rounded-lg transition-colors cursor-pointer shrink-0"
-              >
-                <X className="w-4.5 h-4.5" />
-              </button>
+              <div className="flex items-center gap-1 shrink-0">
+                {isCustomRecipe(openRecipe) && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => handleOpenEditRecipe(openRecipe)}
+                      aria-label="Modifier la recette"
+                      title="Modifier"
+                      className="p-2 text-ink-muted hover:text-accent hover:bg-accent-soft rounded-lg transition-colors cursor-pointer"
+                    >
+                      <Pencil className="w-4 h-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setConfirmDeleteRecipe(openRecipe)}
+                      aria-label="Supprimer la recette"
+                      title="Supprimer"
+                      className="p-2 text-ink-muted hover:text-sugar hover:bg-sugar/10 rounded-lg transition-colors cursor-pointer"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setOpenRecipe(null)}
+                  aria-label="Fermer"
+                  className="p-2 text-ink-muted hover:text-ink hover:bg-surface-subtle rounded-lg transition-colors cursor-pointer"
+                >
+                  <X className="w-4.5 h-4.5" />
+                </button>
+              </div>
             </div>
 
             <div className="overflow-y-auto p-6 space-y-6">
@@ -702,6 +789,62 @@ export function DietPlansView({
               >
                 <Plus className="w-4 h-4" />
                 Ajouter au journal
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      <CreateRecipeModal
+        isOpen={isCreatorOpen}
+        editingRecipe={editingRecipe}
+        foodItems={foodItems}
+        onClose={() => {
+          setIsCreatorOpen(false);
+          setEditingRecipe(null);
+        }}
+        onSave={handleSaveRecipe}
+      />
+
+      {/* Confirmation suppression recette personnelle */}
+      {confirmDeleteRecipe && (
+        <div
+          className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-ink/40 backdrop-blur-[2px]"
+          onClick={() => setConfirmDeleteRecipe(null)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-sm bg-surface border border-line rounded-2xl p-5 space-y-4 shadow-xl"
+          >
+            <div className="space-y-1">
+              <h3 className="text-sm font-semibold text-ink">
+                Supprimer cette recette ?
+              </h3>
+              <p className="text-xs text-ink-muted leading-relaxed">
+                « {confirmDeleteRecipe.title} » sera retirée de vos recettes et
+                mise à jour dans votre sauvegarde Google Sheets.
+              </p>
+            </div>
+            <div className="flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setConfirmDeleteRecipe(null)}
+                className="px-3.5 py-2 rounded-xl bg-surface-subtle hover:bg-line text-xs font-medium text-ink cursor-pointer"
+              >
+                Annuler
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onDeleteCustomRecipe(confirmDeleteRecipe.id);
+                  if (openRecipe?.id === confirmDeleteRecipe.id) {
+                    setOpenRecipe(null);
+                  }
+                  setConfirmDeleteRecipe(null);
+                }}
+                className="px-3.5 py-2 rounded-xl bg-sugar hover:opacity-90 text-xs font-medium text-white cursor-pointer"
+              >
+                Supprimer
               </button>
             </div>
           </div>

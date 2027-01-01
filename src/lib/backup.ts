@@ -5,6 +5,7 @@ import {
   FastingState,
   FoodItem,
   LogEntry,
+  Recipe,
   UserObjectives,
   WeightEntry,
   WeightGoal,
@@ -27,6 +28,7 @@ export interface BackupCounts {
   activities: number;
   waterDays: number;
   foods: number;
+  customRecipes: number;
   settings: number;
   totalRows: number;
 }
@@ -123,14 +125,32 @@ export function backupToRows(backup: AppBackupData): (string | number)[][] {
     );
   }
 
+  for (const recipe of backup.customRecipes || []) {
+    let kcal = 0;
+    let protein = 0;
+    for (const ing of recipe.ingredients || []) {
+      const f = (Number(ing.grams) || 0) / 100;
+      kcal += (Number(ing.caloriesPer100g) || 0) * f;
+      protein += (Number(ing.proteinPer100g) || 0) * f;
+    }
+    push(
+      "recette",
+      "",
+      `${recipe.title} (${Math.round(kcal)} kcal · ${Math.round(protein)} g P)`,
+      recipe.id,
+      recipe
+    );
+  }
+
   const sortedLogs = [...backup.logEntries].sort((a, b) =>
     a.dateKey === b.dateKey ? a.timestamp - b.timestamp : a.dateKey.localeCompare(b.dateKey)
   );
   for (const entry of sortedLogs) {
+    const recipePrefix = entry.recipeName ? `[${entry.recipeName}] ` : "";
     push(
       "repas",
       entry.dateKey,
-      `${entry.foodName} — ${Math.round(entry.weightGrams)} g (${Math.round(entry.calories)} kcal)`,
+      `${recipePrefix}${entry.foodName} — ${Math.round(entry.weightGrams)} g (${Math.round(entry.calories)} kcal)`,
       entry.id,
       entry
     );
@@ -187,6 +207,7 @@ export function rowsToBackup(rows: string[][]): {
     activities: 0,
     waterDays: 0,
     foods: 0,
+    customRecipes: 0,
     settings: 0,
     totalRows: 0,
   };
@@ -199,6 +220,7 @@ export function rowsToBackup(rows: string[][]): {
   const dataRows = hasHeader ? rows.slice(1) : rows;
 
   const foodItems: FoodItem[] = [];
+  const customRecipes: Recipe[] = [];
   const logEntries: LogEntry[] = [];
   const weightEntries: WeightEntry[] = [];
   const activities: ActivityEntry[] = [];
@@ -265,6 +287,16 @@ export function rowsToBackup(rows: string[][]): {
           foodItems.push(parsed as FoodItem);
         }
         break;
+      case "recette":
+        if (
+          parsed &&
+          typeof parsed === "object" &&
+          "title" in parsed &&
+          "ingredients" in parsed
+        ) {
+          customRecipes.push(parsed as Recipe);
+        }
+        break;
       case "repas":
         if (parsed && typeof parsed === "object" && "dateKey" in parsed) {
           logEntries.push(parsed as LogEntry);
@@ -295,6 +327,7 @@ export function rowsToBackup(rows: string[][]): {
 
   const data: Partial<AppBackupData> = {};
   if (foodItems.length > 0) data.foodItems = foodItems;
+  if (customRecipes.length > 0) data.customRecipes = customRecipes;
   if (logEntries.length > 0) data.logEntries = logEntries;
   if (weightEntries.length > 0) data.weightEntries = weightEntries;
   if (activities.length > 0) data.activities = activities;
@@ -313,6 +346,7 @@ export function rowsToBackup(rows: string[][]): {
     activities.length +
     waterDays +
     foodItems.length +
+    customRecipes.length +
     settings;
 
   return {
@@ -323,6 +357,7 @@ export function rowsToBackup(rows: string[][]): {
       activities: activities.length,
       waterDays,
       foods: foodItems.length,
+      customRecipes: customRecipes.length,
       settings,
       totalRows,
     },
@@ -337,6 +372,9 @@ export function formatBackupSummary(counts: BackupCounts): string {
   if (counts.activities > 0) parts.push(`${counts.activities} activité${counts.activities > 1 ? "s" : ""}`);
   if (counts.waterDays > 0) parts.push(`${counts.waterDays} j. d’eau`);
   if (counts.foods > 0) parts.push(`${counts.foods} aliment${counts.foods > 1 ? "s" : ""}`);
+  if (counts.customRecipes > 0) {
+    parts.push(`${counts.customRecipes} recette${counts.customRecipes > 1 ? "s" : ""}`);
+  }
   if (parts.length === 0 && counts.settings > 0) {
     parts.push(`${counts.settings} réglage${counts.settings > 1 ? "s" : ""}`);
   }

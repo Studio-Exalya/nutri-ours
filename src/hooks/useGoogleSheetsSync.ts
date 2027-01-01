@@ -708,12 +708,14 @@ export function useGoogleSheetsSync({
         const waterDays = Object.values(backup.waterLogs).filter(
           (v) => Number(v) > 0
         ).length;
+        const customRecipesCount = backup.customRecipes?.length || 0;
         const counts: BackupCounts = {
           meals: backup.logEntries.length,
           weights: backup.weightEntries.length,
           activities: backup.activities.length,
           waterDays,
           foods: backup.foodItems.length,
+          customRecipes: customRecipesCount,
           settings: 6,
           totalRows:
             backup.logEntries.length +
@@ -721,6 +723,7 @@ export function useGoogleSheetsSync({
             backup.activities.length +
             waterDays +
             backup.foodItems.length +
+            customRecipesCount +
             6,
         };
         setLogSheetStatus({

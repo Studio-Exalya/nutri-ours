@@ -34,6 +34,7 @@ import { cn } from "../lib/utils";
 interface ShoppingListViewProps {
   items: ShoppingItem[];
   foodItems: FoodItem[];
+  customRecipes?: Recipe[];
   plannedMealsCount: number;
   sheetConfig: GoogleSheetConfig | null;
   sync: GoogleSheetsSyncController;
@@ -58,6 +59,7 @@ type ListFilter = "all" | "todo" | "done";
 export function ShoppingListView({
   items,
   foodItems,
+  customRecipes = [],
   plannedMealsCount,
   sheetConfig,
   sync,
@@ -164,15 +166,20 @@ export function ShoppingListView({
   const isBgSyncing = sync.syncBusy === "background";
   const isLinkedAndConnected = Boolean(sync.accessToken && sheetConfig);
 
+  const allRecipes = useMemo(
+    () => [...customRecipes, ...RECIPES],
+    [customRecipes]
+  );
+
   const matchingRecipes = useMemo(() => {
     const q = recipeSearch.trim().toLowerCase();
-    if (!q) return RECIPES.slice(0, 24);
-    return RECIPES.filter(
+    if (!q) return allRecipes.slice(0, 24);
+    return allRecipes.filter(
       (r) =>
         r.title.toLowerCase().includes(q) ||
         r.ingredients.some((i) => i.name.toLowerCase().includes(q))
     ).slice(0, 30);
-  }, [recipeSearch]);
+  }, [allRecipes, recipeSearch]);
 
   return (
     <div className="space-y-6">
@@ -378,7 +385,7 @@ export function ShoppingListView({
             </p>
             <p className="text-xs text-ink-muted max-w-sm mx-auto">
               Ajoutez des aliments manuellement ou importez en un clic les
-              ingrédients d’une de vos 100 recettes hyperprotéinées.
+              ingrédients d’une de vos {allRecipes.length} recettes.
             </p>
           </div>
           {items.length === 0 && (
@@ -542,7 +549,7 @@ export function ShoppingListView({
                   type="text"
                   value={recipeSearch}
                   onChange={(e) => setRecipeSearch(e.target.value)}
-                  placeholder="Rechercher parmi les 100 recettes…"
+                  placeholder={`Rechercher parmi les ${allRecipes.length} recettes…`}
                   className="w-full pl-10 pr-4 py-2 bg-canvas border border-line rounded-xl text-sm outline-none focus:border-accent"
                 />
               </div>

@@ -54,6 +54,7 @@ interface WeeklyPlanViewProps {
   shoppingItems: ShoppingItem[];
   objectives: UserObjectives;
   favoriteRecipeIds: string[];
+  customRecipes?: Recipe[];
   sheetConfig: GoogleSheetConfig | null;
   sync: GoogleSheetsSyncController;
   onUpdateSheetConfig: (config: GoogleSheetConfig | null) => void;
@@ -97,6 +98,7 @@ export function WeeklyPlanView({
   shoppingItems,
   objectives,
   favoriteRecipeIds,
+  customRecipes = [],
   sheetConfig,
   sync,
   onUpdateSheetConfig,
@@ -161,18 +163,23 @@ export function WeeklyPlanView({
   const weekDateKeys = useMemo(() => weekDays.map((d) => toDateKey(d)), [weekDays]);
   const weekDateKeySet = useMemo(() => new Set(weekDateKeys), [weekDateKeys]);
 
+  const allRecipes = useMemo(
+    () => [...customRecipes, ...RECIPES],
+    [customRecipes]
+  );
+
   const recipesById = useMemo(
-    () => new Map(RECIPES.map((r) => [r.id, r])),
-    []
+    () => new Map(allRecipes.map((r) => [r.id, r])),
+    [allRecipes]
   );
 
   const enrichedRecipes = useMemo(
     () =>
-      RECIPES.map((recipe) => ({
+      allRecipes.map((recipe) => ({
         recipe,
         totals: computeRecipeTotals(recipe.ingredients),
       })),
-    []
+    [allRecipes]
   );
 
   const favSet = useMemo(() => new Set(favoriteRecipeIds), [favoriteRecipeIds]);
@@ -409,9 +416,9 @@ export function WeeklyPlanView({
     };
 
     const pools: Record<RecipeCategory, Recipe[]> = {
-      rupture: shuffle(RECIPES.filter((r) => r.category === "rupture")),
-      plat: shuffle(RECIPES.filter((r) => r.category === "plat")),
-      collation: shuffle(RECIPES.filter((r) => r.category === "collation")),
+      rupture: shuffle(allRecipes.filter((r) => r.category === "rupture")),
+      plat: shuffle(allRecipes.filter((r) => r.category === "plat")),
+      collation: shuffle(allRecipes.filter((r) => r.category === "collation")),
     };
 
     const pickFromPool = (cat: RecipeCategory): Recipe | null => {
@@ -1313,7 +1320,7 @@ export function WeeklyPlanView({
                       : "text-ink-muted hover:text-ink"
                   )}
                 >
-                  Recettes ({RECIPES.length})
+                  Recettes ({allRecipes.length})
                 </button>
                 <button
                   type="button"
