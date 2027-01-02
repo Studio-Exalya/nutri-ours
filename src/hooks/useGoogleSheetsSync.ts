@@ -18,6 +18,7 @@ import {
 import {
   BackupCounts,
   formatBackupSummary,
+  getCustomFoodsForBackup,
   sanitizeLogSheetName,
 } from "../lib/backup";
 import {
@@ -708,6 +709,7 @@ export function useGoogleSheetsSync({
         const waterDays = Object.values(backup.waterLogs).filter(
           (v) => Number(v) > 0
         ).length;
+        const customFoodsCount = getCustomFoodsForBackup(backup.foodItems).length;
         const customRecipesCount = backup.customRecipes?.length || 0;
         const customWorkoutsCount = backup.customWorkouts?.length || 0;
         const counts: BackupCounts = {
@@ -715,7 +717,7 @@ export function useGoogleSheetsSync({
           weights: backup.weightEntries.length,
           activities: backup.activities.length,
           waterDays,
-          foods: backup.foodItems.length,
+          foods: customFoodsCount,
           customRecipes: customRecipesCount,
           customWorkouts: customWorkoutsCount,
           settings: 6,
@@ -724,7 +726,7 @@ export function useGoogleSheetsSync({
             backup.weightEntries.length +
             backup.activities.length +
             waterDays +
-            backup.foodItems.length +
+            customFoodsCount +
             customRecipesCount +
             customWorkoutsCount +
             6,

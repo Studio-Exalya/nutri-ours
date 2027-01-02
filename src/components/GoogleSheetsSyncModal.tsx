@@ -459,8 +459,9 @@ export function GoogleSheetsSyncModal({
                         Sauvegarde complète (feuille de log)
                       </p>
                       <p className="text-xs text-ink-subtle mt-0.5 leading-relaxed">
-                        Conservez vos repas, pesées, activités, eau, aliments et
-                        objectifs dans un onglet nommé de cette même feuille.
+                        Conservez vos repas, pesées, activités, eau, aliments
+                        personnalisés et objectifs dans un onglet nommé de cette
+                        même feuille.
                       </p>
                     </div>
                   </div>

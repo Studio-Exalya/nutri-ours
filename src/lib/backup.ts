@@ -11,6 +11,18 @@ import {
   WeightGoal,
   WorkoutProgram,
 } from "../types";
+import { DEFAULT_FOOD_ITEMS } from "../data/defaultFoods";
+
+const DEFAULT_FOOD_IDS = new Set(DEFAULT_FOOD_ITEMS.map((f) => f.id));
+
+export function isUserAddedFood(food: FoodItem): boolean {
+  if (food.source === "custom" || food.source === "api") return true;
+  return !DEFAULT_FOOD_IDS.has(food.id);
+}
+
+export function getCustomFoodsForBackup(foodItems: FoodItem[]): FoodItem[] {
+  return foodItems.filter(isUserAddedFood);
+}
 
 export const LOG_SHEET_DEFAULT_TITLE = "logs";
 
@@ -117,7 +129,8 @@ export function backupToRows(backup: AppBackupData): (string | number)[][] {
     backup.diaryLayout
   );
 
-  for (const food of backup.foodItems) {
+  const customFoods = getCustomFoodsForBackup(backup.foodItems);
+  for (const food of customFoods) {
     push(
       "aliment",
       "",
@@ -298,7 +311,10 @@ export function rowsToBackup(rows: string[][]): {
         break;
       case "aliment":
         if (parsed && typeof parsed === "object" && "name" in parsed) {
-          foodItems.push(parsed as FoodItem);
+          const item = parsed as FoodItem;
+          if (isUserAddedFood(item)) {
+            foodItems.push(item);
+          }
         }
         break;
       case "recette":
@@ -398,7 +414,11 @@ export function formatBackupSummary(counts: BackupCounts): string {
   if (counts.weights > 0) parts.push(`${counts.weights} pesée${counts.weights > 1 ? "s" : ""}`);
   if (counts.activities > 0) parts.push(`${counts.activities} activité${counts.activities > 1 ? "s" : ""}`);
   if (counts.waterDays > 0) parts.push(`${counts.waterDays} j. d’eau`);
-  if (counts.foods > 0) parts.push(`${counts.foods} aliment${counts.foods > 1 ? "s" : ""}`);
+  if (counts.foods > 0) {
+    parts.push(
+      `${counts.foods} aliment${counts.foods > 1 ? "s" : ""} perso.`
+    );
+  }
   if (counts.customRecipes > 0) {
     parts.push(`${counts.customRecipes} recette${counts.customRecipes > 1 ? "s" : ""}`);
   }
